@@ -1,0 +1,2450 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DNS · DHCP · ARP — Expert Deep Dive</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Syne:wght@400;600;700;800&family=Inter:wght@300;400;500;600&display=swap');
+
+:root {
+–bg: #0a0c10;
+–surface: #111418;
+–surface2: #181c22;
+–surface3: #1e232b;
+–border: #252b35;
+–border2: #2e3540;
+–text: #e2e8f0;
+–text2: #94a3b8;
+–text3: #64748b;
+–dhcp: #f59e0b;
+–dhcp-dim: rgba(245,158,11,0.12);
+–dhcp-glow: rgba(245,158,11,0.25);
+–arp: #10b981;
+–arp-dim: rgba(16,185,129,0.12);
+–arp-glow: rgba(16,185,129,0.25);
+–dns: #6366f1;
+–dns-dim: rgba(99,102,241,0.12);
+–dns-glow: rgba(99,102,241,0.25);
+–attack: #ef4444;
+–attack-dim: rgba(239,68,68,0.1);
+–info: #0ea5e9;
+–info-dim: rgba(14,165,233,0.1);
+–mono: ‘JetBrains Mono’, monospace;
+–sans: ‘Inter’, sans-serif;
+–display: ‘Syne’, sans-serif;
+}
+
+- { margin: 0; padding: 0; box-sizing: border-box; }
+
+html { scroll-behavior: smooth; }
+
+body {
+background: var(–bg);
+color: var(–text);
+font-family: var(–sans);
+font-size: 15px;
+line-height: 1.7;
+overflow-x: hidden;
+}
+
+/* ── SCROLLBAR ── */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: var(–bg); }
+::-webkit-scrollbar-thumb { background: var(–border2); border-radius: 3px; }
+
+/* ── NAV ── */
+nav {
+position: sticky; top: 0; z-index: 100;
+background: rgba(10,12,16,0.92);
+backdrop-filter: blur(12px);
+border-bottom: 1px solid var(–border);
+padding: 0 16px;
+display: flex;
+align-items: center;
+gap: 4px;
+overflow-x: auto;
+height: 52px;
+white-space: nowrap;
+}
+nav::-webkit-scrollbar { height: 0; }
+
+.nav-logo {
+font-family: var(–mono);
+font-size: 11px;
+font-weight: 700;
+color: var(–text3);
+letter-spacing: 0.08em;
+text-transform: uppercase;
+padding-right: 12px;
+border-right: 1px solid var(–border);
+margin-right: 8px;
+flex-shrink: 0;
+}
+
+.nav-btn {
+font-family: var(–mono);
+font-size: 11px;
+font-weight: 600;
+padding: 5px 12px;
+border-radius: 6px;
+border: 1px solid transparent;
+cursor: pointer;
+transition: all 0.15s;
+text-decoration: none;
+flex-shrink: 0;
+color: var(–text2);
+background: transparent;
+}
+.nav-btn:hover { background: var(–surface2); color: var(–text); border-color: var(–border); }
+.nav-btn.dhcp { color: var(–dhcp); }
+.nav-btn.dhcp:hover { background: var(–dhcp-dim); border-color: var(–dhcp); }
+.nav-btn.arp { color: var(–arp); }
+.nav-btn.arp:hover { background: var(–arp-dim); border-color: var(–arp); }
+.nav-btn.dns { color: var(–dns); }
+.nav-btn.dns:hover { background: var(–dns-dim); border-color: var(–dns); }
+
+/* ── HERO ── */
+.hero {
+padding: 64px 20px 48px;
+text-align: center;
+background: radial-gradient(ellipse 80% 50% at 50% 0%, rgba(99,102,241,0.07) 0%, transparent 70%);
+border-bottom: 1px solid var(–border);
+}
+.hero-badge {
+display: inline-flex;
+align-items: center;
+gap: 6px;
+font-family: var(–mono);
+font-size: 10px;
+font-weight: 700;
+letter-spacing: 0.15em;
+text-transform: uppercase;
+color: var(–text3);
+background: var(–surface);
+border: 1px solid var(–border);
+padding: 5px 12px;
+border-radius: 100px;
+margin-bottom: 24px;
+}
+.hero-badge span { width: 5px; height: 5px; border-radius: 50%; background: var(–dns); animation: pulse 2s infinite; }
+@keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.4;transform:scale(0.8)} }
+
+.hero h1 {
+font-family: var(–display);
+font-size: clamp(28px, 7vw, 52px);
+font-weight: 800;
+line-height: 1.1;
+letter-spacing: -0.02em;
+margin-bottom: 16px;
+}
+.hero h1 .dhcp-c { color: var(–dhcp); }
+.hero h1 .arp-c { color: var(–arp); }
+.hero h1 .dns-c { color: var(–dns); }
+
+.hero-sub {
+font-size: 14px;
+color: var(–text2);
+max-width: 540px;
+margin: 0 auto 32px;
+line-height: 1.6;
+}
+
+.hero-pills {
+display: flex;
+flex-wrap: wrap;
+gap: 8px;
+justify-content: center;
+}
+.pill {
+font-family: var(–mono);
+font-size: 10px;
+font-weight: 600;
+padding: 4px 10px;
+border-radius: 4px;
+letter-spacing: 0.05em;
+}
+.pill.dhcp { background: var(–dhcp-dim); color: var(–dhcp); border: 1px solid rgba(245,158,11,0.3); }
+.pill.arp { background: var(–arp-dim); color: var(–arp); border: 1px solid rgba(16,185,129,0.3); }
+.pill.dns { background: var(–dns-dim); color: var(–dns); border: 1px solid rgba(99,102,241,0.3); }
+.pill.atk { background: var(–attack-dim); color: var(–attack); border: 1px solid rgba(239,68,68,0.3); }
+.pill.inf { background: var(–info-dim); color: var(–info); border: 1px solid rgba(14,165,233,0.3); }
+
+/* ── LAYOUT ── */
+.page-section {
+max-width: 900px;
+margin: 0 auto;
+padding: 48px 20px;
+border-bottom: 1px solid var(–border);
+}
+
+.section-header {
+display: flex;
+align-items: flex-start;
+gap: 16px;
+margin-bottom: 32px;
+}
+.section-icon {
+font-size: 28px;
+flex-shrink: 0;
+margin-top: 2px;
+}
+.section-title {
+font-family: var(–display);
+font-size: clamp(22px, 5vw, 32px);
+font-weight: 800;
+letter-spacing: -0.02em;
+line-height: 1.2;
+}
+.section-title.dhcp { color: var(–dhcp); }
+.section-title.arp { color: var(–arp); }
+.section-title.dns { color: var(–dns); }
+.section-subtitle {
+font-size: 13px;
+color: var(–text3);
+font-family: var(–mono);
+margin-top: 4px;
+}
+
+/* ── RFC BADGE ── */
+.rfc {
+display: inline-flex;
+align-items: center;
+font-family: var(–mono);
+font-size: 10px;
+font-weight: 700;
+padding: 2px 7px;
+border-radius: 3px;
+background: rgba(99,102,241,0.15);
+color: var(–dns);
+border: 1px solid rgba(99,102,241,0.3);
+margin-left: 6px;
+vertical-align: middle;
+white-space: nowrap;
+}
+
+/* ── CARDS ── */
+.card {
+background: var(–surface);
+border: 1px solid var(–border);
+border-radius: 10px;
+padding: 20px;
+margin-bottom: 16px;
+}
+.card.dhcp { border-left: 3px solid var(–dhcp); }
+.card.arp { border-left: 3px solid var(–arp); }
+.card.dns { border-left: 3px solid var(–dns); }
+.card.attack { border-left: 3px solid var(–attack); background: rgba(239,68,68,0.04); }
+.card.info { border-left: 3px solid var(–info); }
+
+.card-title {
+font-family: var(–display);
+font-size: 14px;
+font-weight: 700;
+margin-bottom: 10px;
+display: flex;
+align-items: center;
+gap: 8px;
+}
+
+/* ── EXPANDABLE STEPS ── */
+.step {
+border: 1px solid var(–border);
+border-radius: 8px;
+margin-bottom: 8px;
+overflow: hidden;
+transition: border-color 0.2s;
+}
+.step:hover { border-color: var(–border2); }
+.step.dhcp:hover { border-color: rgba(245,158,11,0.4); }
+.step.arp:hover { border-color: rgba(16,185,129,0.4); }
+.step.dns:hover { border-color: rgba(99,102,241,0.4); }
+.step.attack:hover { border-color: rgba(239,68,68,0.4); }
+
+.step-header {
+display: flex;
+align-items: center;
+gap: 12px;
+padding: 14px 16px;
+cursor: pointer;
+background: var(–surface);
+user-select: none;
+transition: background 0.15s;
+}
+.step-header:hover { background: var(–surface2); }
+.step-header:active { background: var(–surface3); }
+
+.step-num {
+font-family: var(–mono);
+font-size: 10px;
+font-weight: 700;
+width: 22px; height: 22px;
+border-radius: 50%;
+display: flex; align-items: center; justify-content: center;
+flex-shrink: 0;
+}
+.step.dhcp .step-num { background: var(–dhcp-dim); color: var(–dhcp); border: 1px solid rgba(245,158,11,0.4); }
+.step.arp .step-num { background: var(–arp-dim); color: var(–arp); border: 1px solid rgba(16,185,129,0.4); }
+.step.dns .step-num { background: var(–dns-dim); color: var(–dns); border: 1px solid rgba(99,102,241,0.4); }
+.step.attack .step-num { background: var(–attack-dim); color: var(–attack); border: 1px solid rgba(239,68,68,0.4); }
+
+.step-label {
+flex: 1;
+font-size: 13px;
+font-weight: 600;
+font-family: var(–mono);
+}
+.step.dhcp .step-label { color: var(–dhcp); }
+.step.arp .step-label { color: var(–arp); }
+.step.dns .step-label { color: var(–dns); }
+.step.attack .step-label { color: var(–attack); }
+
+.step-desc { font-size: 12px; color: var(–text3); }
+
+.step-arrow {
+font-size: 11px;
+color: var(–text3);
+transition: transform 0.2s;
+flex-shrink: 0;
+}
+.step.open .step-arrow { transform: rotate(180deg); }
+
+.step-body {
+display: none;
+padding: 0 16px 16px;
+background: var(–surface2);
+}
+.step.open .step-body { display: block; }
+
+/* ── PACKET TABLE ── */
+.pkt-table {
+width: 100%;
+border-collapse: collapse;
+font-family: var(–mono);
+font-size: 11px;
+margin: 12px 0;
+border-radius: 6px;
+overflow: hidden;
+border: 1px solid var(–border);
+}
+.pkt-table thead tr { background: var(–surface3); }
+.pkt-table th {
+padding: 7px 10px;
+text-align: left;
+font-size: 9px;
+font-weight: 700;
+letter-spacing: 0.1em;
+text-transform: uppercase;
+color: var(–text3);
+border-bottom: 1px solid var(–border);
+}
+.pkt-table td {
+padding: 6px 10px;
+border-bottom: 1px solid var(–border);
+vertical-align: top;
+line-height: 1.5;
+}
+.pkt-table tr:last-child td { border-bottom: none; }
+.pkt-table tr:hover td { background: rgba(255,255,255,0.02); }
+
+.pkt-table td:first-child { color: var(–text2); font-weight: 600; width: 35%; }
+.pkt-table td:nth-child(2) { color: #f8fafc; }
+.pkt-table td:nth-child(3) { color: var(–text3); font-size: 10px; }
+
+/* Coloured field rows */
+.row-dhcp td:first-child { color: var(–dhcp); }
+.row-arp td:first-child { color: var(–arp); }
+.row-dns td:first-child { color: var(–dns); }
+.row-atk td:first-child { color: var(–attack); }
+
+/* ── HEX BLOCK ── */
+.hex-block {
+background: var(–bg);
+border: 1px solid var(–border);
+border-radius: 6px;
+padding: 14px;
+font-family: var(–mono);
+font-size: 11px;
+color: var(–text2);
+overflow-x: auto;
+line-height: 1.9;
+margin: 10px 0;
+}
+.hex-block .h-offset { color: var(–text3); }
+.hex-block .h-eth { color: #f59e0b; }
+.hex-block .h-ip { color: #6366f1; }
+.hex-block .h-udp { color: #10b981; }
+.hex-block .h-dhcp { color: #f97316; }
+.hex-block .h-arp { color: #10b981; }
+.hex-block .h-dns { color: #a78bfa; }
+.hex-block .h-comment { color: var(–text3); font-style: italic; }
+
+/* ── CODE BLOCK ── */
+.code-block {
+background: var(–bg);
+border: 1px solid var(–border);
+border-radius: 6px;
+padding: 14px;
+font-family: var(–mono);
+font-size: 11px;
+color: #a78bfa;
+overflow-x: auto;
+line-height: 1.8;
+margin: 10px 0;
+white-space: pre;
+}
+.code-block .kw { color: #f59e0b; }
+.code-block .fn { color: #10b981; }
+.code-block .cm { color: var(–text3); font-style: italic; }
+.code-block .st { color: #f97316; }
+.code-block .nm { color: #6ee7b7; }
+
+/* ── STATE MACHINE ── */
+.state-machine {
+display: flex;
+flex-wrap: wrap;
+gap: 6px;
+align-items: center;
+padding: 16px;
+background: var(–bg);
+border: 1px solid var(–border);
+border-radius: 8px;
+margin: 12px 0;
+}
+.state {
+font-family: var(–mono);
+font-size: 10px;
+font-weight: 700;
+padding: 5px 10px;
+border-radius: 5px;
+border: 1px solid;
+}
+.state.dhcp { background: var(–dhcp-dim); color: var(–dhcp); border-color: rgba(245,158,11,0.4); }
+.state.active { background: rgba(245,158,11,0.25); box-shadow: 0 0 8px rgba(245,158,11,0.4); }
+.state-arrow { color: var(–text3); font-size: 12px; }
+
+/* ── OSI TABLE ── */
+.osi-table {
+width: 100%;
+border-collapse: collapse;
+font-size: 12px;
+margin: 12px 0;
+border-radius: 6px;
+overflow: hidden;
+border: 1px solid var(–border);
+}
+.osi-table th {
+background: var(–surface3);
+padding: 8px 12px;
+text-align: left;
+font-size: 10px;
+letter-spacing: 0.08em;
+text-transform: uppercase;
+color: var(–text3);
+font-family: var(–mono);
+border-bottom: 1px solid var(–border);
+}
+.osi-table td {
+padding: 8px 12px;
+border-bottom: 1px solid var(–border);
+font-family: var(–mono);
+font-size: 11px;
+vertical-align: top;
+}
+.osi-table tr:last-child td { border-bottom: none; }
+.osi-table .layer-num { font-weight: 700; color: var(–text3); }
+.osi-table .layer-name { color: var(–text); font-weight: 600; }
+.osi-table .layer-proto { color: var(–info); }
+.osi-table .layer-detail { color: var(–text2); font-size: 10px; }
+
+/* ── ATTACK BOX ── */
+.attack-box {
+background: rgba(239,68,68,0.06);
+border: 1px solid rgba(239,68,68,0.3);
+border-radius: 8px;
+padding: 16px;
+margin: 12px 0;
+}
+.attack-title {
+font-family: var(–mono);
+font-size: 11px;
+font-weight: 700;
+color: var(–attack);
+letter-spacing: 0.05em;
+text-transform: uppercase;
+margin-bottom: 8px;
+display: flex;
+align-items: center;
+gap: 6px;
+}
+
+/* ── DEFENSE BOX ── */
+.defense-box {
+background: rgba(16,185,129,0.06);
+border: 1px solid rgba(16,185,129,0.3);
+border-radius: 8px;
+padding: 16px;
+margin: 12px 0;
+}
+.defense-title {
+font-family: var(–mono);
+font-size: 11px;
+font-weight: 700;
+color: var(–arp);
+letter-spacing: 0.05em;
+text-transform: uppercase;
+margin-bottom: 8px;
+display: flex;
+align-items: center;
+gap: 6px;
+}
+
+/* ── WIRESHARK BOX ── */
+.wireshark-box {
+background: rgba(14,165,233,0.06);
+border: 1px solid rgba(14,165,233,0.25);
+border-radius: 8px;
+padding: 14px;
+margin: 12px 0;
+}
+.wireshark-title {
+font-family: var(–mono);
+font-size: 10px;
+font-weight: 700;
+color: var(–info);
+letter-spacing: 0.08em;
+text-transform: uppercase;
+margin-bottom: 8px;
+display: flex;
+align-items: center;
+gap: 6px;
+}
+.wireshark-filter {
+font-family: var(–mono);
+font-size: 12px;
+color: #7dd3fc;
+background: rgba(14,165,233,0.08);
+padding: 4px 8px;
+border-radius: 4px;
+display: inline-block;
+margin: 2px 0;
+border: 1px solid rgba(14,165,233,0.2);
+}
+.wireshark-note { font-size: 11px; color: var(–text3); margin-top: 4px; }
+
+/* ── LAB BOX ── */
+.lab-box {
+background: rgba(245,158,11,0.05);
+border: 1px solid rgba(245,158,11,0.2);
+border-radius: 8px;
+padding: 14px;
+margin: 12px 0;
+}
+.lab-title {
+font-family: var(–mono);
+font-size: 10px;
+font-weight: 700;
+color: var(–dhcp);
+letter-spacing: 0.08em;
+text-transform: uppercase;
+margin-bottom: 8px;
+display: flex;
+align-items: center;
+gap: 6px;
+}
+.lab-cmd {
+font-family: var(–mono);
+font-size: 11px;
+color: #fcd34d;
+background: rgba(0,0,0,0.3);
+padding: 3px 8px;
+border-radius: 4px;
+display: block;
+margin: 3px 0;
+}
+
+/* ── COMPARISON TABLE ── */
+.comp-table {
+width: 100%;
+border-collapse: collapse;
+font-size: 12px;
+border-radius: 8px;
+overflow: hidden;
+border: 1px solid var(–border);
+margin: 16px 0;
+}
+.comp-table th {
+background: var(–surface3);
+padding: 10px 14px;
+text-align: left;
+font-family: var(–mono);
+font-size: 10px;
+font-weight: 700;
+letter-spacing: 0.08em;
+text-transform: uppercase;
+border-bottom: 1px solid var(–border);
+}
+.comp-table th:nth-child(2) { color: var(–dhcp); }
+.comp-table th:nth-child(3) { color: var(–arp); }
+.comp-table th:nth-child(4) { color: var(–dns); }
+.comp-table td {
+padding: 8px 14px;
+border-bottom: 1px solid var(–border);
+font-family: var(–mono);
+font-size: 11px;
+vertical-align: top;
+line-height: 1.5;
+}
+.comp-table tr:last-child td { border-bottom: none; }
+.comp-table tr:hover td { background: rgba(255,255,255,0.01); }
+.comp-table td:first-child { color: var(–text2); font-weight: 600; font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; }
+
+/* ── PROSE ── */
+.prose { color: var(–text2); font-size: 13px; line-height: 1.75; margin: 8px 0; }
+.prose strong { color: var(–text); }
+.prose code {
+font-family: var(–mono);
+font-size: 11px;
+background: var(–surface3);
+padding: 1px 5px;
+border-radius: 3px;
+color: #fcd34d;
+}
+.prose .dhcp-t { color: var(–dhcp); font-weight: 600; }
+.prose .arp-t { color: var(–arp); font-weight: 600; }
+.prose .dns-t { color: var(–dns); font-weight: 600; }
+.prose .atk-t { color: var(–attack); font-weight: 600; }
+
+h3 {
+font-family: var(–display);
+font-size: 16px;
+font-weight: 700;
+color: var(–text);
+margin: 20px 0 10px;
+}
+h4 {
+font-family: var(–mono);
+font-size: 11px;
+font-weight: 700;
+letter-spacing: 0.08em;
+text-transform: uppercase;
+color: var(–text3);
+margin: 14px 0 8px;
+}
+
+/* ── SEQUENCE DIAGRAM ── */
+.seq-diagram {
+background: var(–bg);
+border: 1px solid var(–border);
+border-radius: 8px;
+padding: 20px;
+overflow-x: auto;
+margin: 12px 0;
+}
+.seq-row {
+display: flex;
+align-items: center;
+gap: 8px;
+margin: 6px 0;
+font-family: var(–mono);
+font-size: 11px;
+white-space: nowrap;
+}
+.seq-from { color: var(–text3); width: 120px; text-align: right; flex-shrink: 0; }
+.seq-arrow { color: var(–text3); flex-shrink: 0; }
+.seq-to { color: var(–text3); width: 120px; flex-shrink: 0; }
+.seq-label { color: var(–text2); flex: 1; }
+.seq-label.dhcp { color: var(–dhcp); }
+.seq-label.arp { color: var(–arp); }
+.seq-label.dns { color: var(–dns); }
+.seq-label.atk { color: var(–attack); }
+.seq-divider { border-top: 1px dashed var(–border); margin: 10px 0; }
+
+/* ── GRID ── */
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 600px) { .grid-2 { grid-template-columns: 1fr; } }
+
+/* ── INTERPLAY ── */
+.interplay-flow {
+display: flex;
+flex-wrap: wrap;
+gap: 4px;
+align-items: center;
+padding: 16px;
+background: var(–bg);
+border: 1px solid var(–border);
+border-radius: 8px;
+margin: 12px 0;
+font-family: var(–mono);
+font-size: 11px;
+}
+.flow-node {
+padding: 5px 10px;
+border-radius: 5px;
+border: 1px solid;
+font-weight: 700;
+font-size: 10px;
+}
+.flow-node.dhcp { background: var(–dhcp-dim); color: var(–dhcp); border-color: rgba(245,158,11,0.4); }
+.flow-node.arp { background: var(–arp-dim); color: var(–arp); border-color: rgba(16,185,129,0.4); }
+.flow-node.dns { background: var(–dns-dim); color: var(–dns); border-color: rgba(99,102,241,0.4); }
+.flow-node.tcp { background: var(–info-dim); color: var(–info); border-color: rgba(14,165,233,0.4); }
+.flow-arrow { color: var(–text3); font-size: 12px; }
+
+/* ── TAG ── */
+.tag {
+display: inline-flex;
+align-items: center;
+font-family: var(–mono);
+font-size: 10px;
+font-weight: 600;
+padding: 2px 7px;
+border-radius: 3px;
+margin: 1px;
+}
+.tag.dhcp { background: var(–dhcp-dim); color: var(–dhcp); }
+.tag.arp { background: var(–arp-dim); color: var(–arp); }
+.tag.dns { background: var(–dns-dim); color: var(–dns); }
+.tag.atk { background: var(–attack-dim); color: var(–attack); }
+
+/* ── INLINE WARNING ── */
+.inline-warn {
+display: inline-flex;
+align-items: center;
+gap: 5px;
+font-family: var(–mono);
+font-size: 10px;
+font-weight: 600;
+color: var(–attack);
+background: var(–attack-dim);
+border: 1px solid rgba(239,68,68,0.3);
+border-radius: 4px;
+padding: 3px 7px;
+margin: 2px 0;
+}
+
+/* ── SECTION DIVIDER ── */
+.protocol-section {
+scroll-margin-top: 60px;
+}
+
+/* ── DNS TREE ── */
+.dns-tree {
+background: var(–bg);
+border: 1px solid var(–border);
+border-radius: 8px;
+padding: 16px;
+font-family: var(–mono);
+font-size: 11px;
+line-height: 2;
+overflow-x: auto;
+margin: 12px 0;
+}
+.dns-tree .root { color: #f97316; font-weight: 700; }
+.dns-tree .tld { color: var(–dhcp); font-weight: 700; }
+.dns-tree .sld { color: var(–dns); font-weight: 700; }
+.dns-tree .sub { color: var(–arp); font-weight: 700; }
+.dns-tree .note { color: var(–text3); }
+
+/* ── FOOTER ── */
+footer {
+text-align: center;
+padding: 32px 20px;
+font-family: var(–mono);
+font-size: 10px;
+color: var(–text3);
+border-top: 1px solid var(–border);
+letter-spacing: 0.06em;
+}
+footer a { color: var(–text3); text-decoration: none; }
+footer a:hover { color: var(–text2); }
+</style>
+
+</head>
+<body>
+
+<!-- ── NAV ── -->
+
+<nav>
+  <span class="nav-logo">NET/SEC</span>
+  <a href="#dhcp" class="nav-btn dhcp">DHCP</a>
+  <a href="#arp" class="nav-btn arp">ARP</a>
+  <a href="#dns" class="nav-btn dns">DNS</a>
+  <a href="#interplay" class="nav-btn">Interplay</a>
+  <a href="#comparison" class="nav-btn">Compare</a>
+  <a href="#attacks" class="nav-btn">Attacks</a>
+  <a href="networking_interactive.html" class="nav-btn">← Back</a>
+</nav>
+
+<!-- ── HERO ── -->
+
+<div class="hero">
+  <div class="hero-badge"><span></span> Expert Protocol Deep Dive</div>
+  <h1>
+    <span class="dhcp-c">DHCP</span> · <span class="arp-c">ARP</span> · <span class="dns-c">DNS</span><br>
+    Forensic Protocol Analysis
+  </h1>
+  <p class="hero-sub">
+    From Ethernet link-up to browser receiving an IP. Every header field, every byte, 
+    every kernel call, every attack surface — zero hand-waving.
+  </p>
+  <div class="hero-pills">
+    <span class="pill dhcp">RFC 2131 — DHCP</span>
+    <span class="pill arp">RFC 826 — ARP</span>
+    <span class="pill dns">RFC 1035 — DNS</span>
+    <span class="pill atk">Starvation · Spoofing · Kaminsky</span>
+    <span class="pill inf">Byte-level · Kernel internals · Wire captures</span>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════
+     SCENARIO SETUP
+═════════════════════════════════════════ -->
+
+<div class="page-section">
+  <h3>🖥️ Scenario: Laptop boots, user opens browser → <code>https://internal.company.com</code></h3>
+  <p class="prose">
+    A laptop freshly boots with <strong>no prior network state</strong>. Ethernet cable is plugged in. NIC achieves link-up. 
+    The following is the complete forensic sequence — every protocol exchange, every packet field, every OS call.
+  </p>
+  <div class="interplay-flow">
+    <span class="flow-node dhcp">NIC Link-Up</span>
+    <span class="flow-arrow">→</span>
+    <span class="flow-node dhcp">DHCP DORA</span>
+    <span class="flow-arrow">→</span>
+    <span class="flow-node arp">Gratuitous ARP</span>
+    <span class="flow-arrow">→</span>
+    <span class="flow-node arp">ARP → Gateway MAC</span>
+    <span class="flow-arrow">→</span>
+    <span class="flow-node dns">DNS Query</span>
+    <span class="flow-arrow">→</span>
+    <span class="flow-node dns">Recursive Resolve</span>
+    <span class="flow-arrow">→</span>
+    <span class="flow-node tcp">IP → Browser</span>
+  </div>
+  <div class="wireshark-box">
+    <div class="wireshark-title">🦈 Capture Everything From Boot</div>
+    <span class="wireshark-filter">sudo tcpdump -i eth0 -w boot_capture.pcap</span>
+    <div class="wireshark-note">Then open in Wireshark. You'll see DHCP → ARP → DNS in exact chronological order.</div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════
+     DHCP SECTION
+═════════════════════════════════════════ -->
+
+<div class="page-section protocol-section" id="dhcp">
+  <div class="section-header">
+    <span class="section-icon">🏷️</span>
+    <div>
+      <div class="section-title dhcp">DHCP — Dynamic Host Configuration Protocol</div>
+      <div class="section-subtitle">RFC 2131 · UDP 67/68 · The complete DORA lifecycle + security</div>
+    </div>
+  </div>
+
+  <!-- PRE-DHCP STATE -->
+
+  <div class="card dhcp">
+    <div class="card-title">⚡ 1.1 — Pre-DHCP State: What the IP Stack Looks Like at Boot</div>
+    <p class="prose">When the NIC achieves link-up but before DHCP completes, the IP stack is in a <strong>null state</strong>:</p>
+    <div class="code-block"><span class="cm"># Interface state at boot (before DHCP)</span>
+ip addr show eth0
+<span class="nm">eth0</span>: flags=<span class="kw">UP,BROADCAST,MULTICAST</span> mtu 1500
+    inet <span class="st">0.0.0.0/0</span>          <span class="cm"># No IP assigned</span>
+    ether <span class="nm">aa:bb:cc:dd:ee:ff</span>  <span class="cm"># MAC is always known from NIC EEPROM</span>
+
+ip route show
+<span class="cm"># EMPTY — no routes. No gateway. No default route.</span>
+
+cat /etc/resolv.conf
+<span class="cm"># EMPTY or stale from last boot. DNS unusable.</span></div>
+<p class="prose">
+<strong>How the OS knows to initiate DHCP:</strong> On Linux, <code>NetworkManager</code> or <code>systemd-networkd</code> listens for
+<code>NETLINK</code> events. When the kernel fires <code>RTM_NEWLINK</code> with <code>IFF_RUNNING</code> set (physical link is up),
+the daemon starts the DHCP client process. On Windows, the <code>DHCP Client Service</code> (svchost) does the same on link state change.
+</p>
+<h4>Kernel System Calls — What Fires</h4>
+<div class="code-block"><span class="cm">/* dhclient / systemd-networkd bootstrap sequence */</span>
+<span class="fn">socket</span>(AF_INET, SOCK_DGRAM, IPPROTO_UDP);  <span class="cm">// Create UDP socket</span>
+<span class="fn">setsockopt</span>(sock, SOL_SOCKET, SO_BROADCAST, &yes, sizeof(yes)); <span class="cm">// Enable broadcast</span>
+<span class="fn">setsockopt</span>(sock, SOL_SOCKET, SO_BINDTODEVICE, “eth0”, 4); <span class="cm">// Bind to NIC specifically</span>
+<span class="fn">bind</span>(sock, &(struct sockaddr_in){
+.sin_family = AF_INET,
+.sin_port   = htons(68),   <span class="cm">// DHCP client port</span>
+.sin_addr   = INADDR_ANY   <span class="cm">// 0.0.0.0 — no IP yet</span>
+}, sizeof(…));
+<span class="cm">/* SO_BINDTODEVICE is critical: ensures the broadcast packet exits
+on the correct NIC even though no IP is assigned yet. Without it,
+the kernel would have no routing table entry to decide which NIC to use. */</span></div>
+<div class="wireshark-box">
+<div class="wireshark-title">🦈 Wireshark Filter</div>
+<span class="wireshark-filter">bootp</span>
+<span class="wireshark-filter">dhcp</span>
+<div class="wireshark-note">Both work. “bootp” is the legacy name since DHCP extends BOOTP (RFC 951).</div>
+</div>
+
+  </div>
+
+  <!-- DHCP STATE MACHINE -->
+
+  <h3>DHCP Client State Machine <span class="rfc">RFC 2131 §4.4</span></h3>
+  <div class="state-machine">
+    <span class="state dhcp">INIT</span><span class="state-arrow">→</span>
+    <span class="state dhcp">SELECTING</span><span class="state-arrow">→</span>
+    <span class="state dhcp">REQUESTING</span><span class="state-arrow">→</span>
+    <span class="state dhcp active">BOUND</span><span class="state-arrow">→</span>
+    <span class="state dhcp">RENEWING</span><span class="state-arrow">→</span>
+    <span class="state dhcp">REBINDING</span>
+  </div>
+  <p class="prose">INIT → send DISCOVER. SELECTING → received OFFERs, pick one. REQUESTING → sent REQUEST. 
+  BOUND → received ACK, IP configured. RENEWING → T1 reached, unicast renewal. REBINDING → T2 reached, broadcast to any server.</p>
+
+  <!-- DORA STEPS -->
+
+  <h3>The DORA Handshake — Complete Packet Anatomy</h3>
+
+  <!-- DISCOVER -->
+
+  <div class="step dhcp" onclick="toggle(this)">
+    <div class="step-header">
+      <span class="step-num">D</span>
+      <div>
+        <div class="step-label">DHCPDISCOVER — "Is there a DHCP server here?"</div>
+        <div class="step-desc">Client → Broadcast · src 0.0.0.0 · dst 255.255.255.255 · UDP 68→67</div>
+      </div>
+      <span class="step-arrow">▼</span>
+    </div>
+    <div class="step-body">
+      <h4>Full Packet — Every Layer, Every Field</h4>
+      <table class="pkt-table">
+        <thead><tr><th>Field</th><th>Value</th><th>Why / Notes</th></tr></thead>
+        <tbody>
+          <tr><td colspan="3" style="background:rgba(245,158,11,0.08);color:var(--dhcp);font-weight:700;font-size:10px;letter-spacing:0.08em;padding:5px 10px;">── LAYER 2 — ETHERNET FRAME ──</td></tr>
+          <tr class="row-dhcp"><td>Dst MAC</td><td>FF:FF:FF:FF:FF:FF</td><td>Broadcast — every device on segment receives this frame. No unicast possible because we don't know the DHCP server's MAC.</td></tr>
+          <tr><td>Src MAC</td><td>AA:BB:CC:DD:EE:FF</td><td>Client NIC's hardware MAC address (from EEPROM). This is how the server knows who to reply to.</td></tr>
+          <tr><td>EtherType</td><td>0x0800</td><td>IPv4 payload follows. (0x0806 = ARP, 0x86DD = IPv6)</td></tr>
+          <tr><td colspan="3" style="background:rgba(99,102,241,0.08);color:var(--dns);font-weight:700;font-size:10px;letter-spacing:0.08em;padding:5px 10px;">── LAYER 3 — IPv4 HEADER (20 bytes) ──</td></tr>
+          <tr><td>Version / IHL</td><td>0x45</td><td>Version=4, IHL=5 (20 bytes, no options)</td></tr>
+          <tr><td>DSCP / ECN</td><td>0x00</td><td>No QoS markings</td></tr>
+          <tr><td>Total Length</td><td>~328 bytes</td><td>IP header + UDP header + DHCP payload</td></tr>
+          <tr><td>ID / Flags / Frag</td><td>random / 0 / 0</td><td>Fragmentation not expected for DHCP packets</td></tr>
+          <tr><td>TTL</td><td>64 (Linux) / 128 (Windows)</td><td>Doesn't matter much — stays on local LAN unless relay agent is involved</td></tr>
+          <tr><td>Protocol</td><td>17 = 0x11</td><td>UDP. TCP=6, ICMP=1.</td></tr>
+          <tr><td>Header Checksum</td><td>computed</td><td>One's complement sum of IP header. Receiver recomputes to detect corruption.</td></tr>
+          <tr class="row-dhcp"><td>Src IP</td><td>0.0.0.0</td><td>Client has NO IP yet. RFC 2131 §4.1 explicitly allows this as source for DHCP.</td></tr>
+          <tr class="row-dhcp"><td>Dst IP</td><td>255.255.255.255</td><td>Limited broadcast. Routers do NOT forward this. Stays on local LAN. (vs directed broadcast 192.168.1.255 which some routers forward)</td></tr>
+          <tr><td colspan="3" style="background:rgba(16,185,129,0.08);color:var(--arp);font-weight:700;font-size:10px;letter-spacing:0.08em;padding:5px 10px;">── LAYER 4 — UDP HEADER (8 bytes) ──</td></tr>
+          <tr><td>Src Port</td><td>68</td><td>DHCP client. Server replies to this port. (67 = server, 68 = client)</td></tr>
+          <tr><td>Dst Port</td><td>67</td><td>DHCP server listens here</td></tr>
+          <tr><td>Length</td><td>payload+8</td><td>UDP header + DHCP payload length in bytes</td></tr>
+          <tr><td>Checksum</td><td>optional in IPv4</td><td>IPv4 UDP checksum is optional (RFC 768). Can be 0x0000 meaning "not computed". IPv6 makes it mandatory.</td></tr>
+          <tr><td colspan="3" style="background:rgba(249,115,22,0.08);color:#f97316;font-weight:700;font-size:10px;letter-spacing:0.08em;padding:5px 10px;">── LAYER 7 — DHCP PAYLOAD (BOOTP structure, 236 bytes + options) ──</td></tr>
+          <tr class="row-dhcp"><td>op (1 byte)</td><td>0x01 = BOOTREQUEST</td><td>Client sending. 0x02 = BOOTREPLY (server responding). Offset: 0.</td></tr>
+          <tr><td>htype (1 byte)</td><td>0x01 = Ethernet</td><td>Hardware type. Matches ARP HTYPE. Offset: 1.</td></tr>
+          <tr><td>hlen (1 byte)</td><td>0x06 = 6 bytes</td><td>MAC address length. Offset: 2.</td></tr>
+          <tr><td>hops (1 byte)</td><td>0x00</td><td>Incremented by relay agents each time they forward the packet. Client sends 0. Offset: 3.</td></tr>
+          <tr class="row-dhcp"><td>xid (4 bytes)</td><td>e.g. 0x3A4F21BC</td><td>Transaction ID — randomly generated by client. All 4 DORA messages use the same xid. Used to match OFFERs/ACKs to the correct DISCOVER. <span class="inline-warn">⚠ Attack Surface: predictable xid enables session hijacking</span>. Offset: 4.</td></tr>
+          <tr><td>secs (2 bytes)</td><td>0x0000</td><td>Seconds since client began DHCP process. Used by load-balanced DHCP farms. Offset: 8.</td></tr>
+          <tr class="row-dhcp"><td>flags (2 bytes)</td><td>0x8000 or 0x0000</td><td>Bit 15 = BROADCAST flag. If set: server MUST reply via broadcast (even if it knows client's MAC). Set by clients that can't receive unicast before IP is configured (some embedded systems). Most modern clients clear this. Offset: 10.</td></tr>
+          <tr><td>ciaddr (4 bytes)</td><td>0.0.0.0</td><td>"Client IP Address" — only filled if client already has a valid lease and is renewing. Zero in DISCOVER. Offset: 12.</td></tr>
+          <tr class="row-dhcp"><td>yiaddr (4 bytes)</td><td>0.0.0.0</td><td>"Your IP Address" — server fills this in OFFER/ACK with the IP being offered/confirmed. Zero in DISCOVER. Offset: 16.</td></tr>
+          <tr><td>siaddr (4 bytes)</td><td>0.0.0.0</td><td>"Server IP Address" — next-server IP for TFTP boot. Offset: 20.</td></tr>
+          <tr><td>giaddr (4 bytes)</td><td>0.0.0.0</td><td>"Gateway/Relay Agent IP" — filled by DHCP relay agents. Server uses this to select which pool to allocate from. Zero if no relay. Offset: 24.</td></tr>
+          <tr><td>chaddr (16 bytes)</td><td>AA:BB:CC:DD:EE:FF + 10×0x00</td><td>Client hardware address. MAC is 6 bytes, padded to 16 with zeros. Offset: 28.</td></tr>
+          <tr><td>sname (64 bytes)</td><td>0x00…</td><td>Legacy BOOTP: optional server hostname. Usually zeroed in DHCP. Offset: 44.</td></tr>
+          <tr><td>file (128 bytes)</td><td>0x00…</td><td>Legacy BOOTP: boot filename for TFTP. Used in PXE boot. Usually zeroed otherwise. Offset: 108.</td></tr>
+          <tr class="row-dhcp"><td>Magic Cookie (4 bytes)</td><td>0x63 0x82 0x53 0x63</td><td>Marks the start of DHCP options. Value is decimal 99.130.83.99 = "DHCP magic cookie". Offset: 236. Without this, packet is treated as BOOTP, not DHCP.</td></tr>
+          <tr><td colspan="3" style="background:rgba(249,115,22,0.08);color:#f97316;font-weight:700;font-size:10px;letter-spacing:0.08em;padding:5px 10px;">── DHCP OPTIONS (TLV format: Type, Length, Value) ──</td></tr>
+          <tr class="row-dhcp"><td>Option 53 (1 byte)</td><td>0x01 = DHCPDISCOVER</td><td>DHCP Message Type. This is what makes it a DISCOVER vs OFFER vs REQUEST etc.</td></tr>
+          <tr><td>Option 61</td><td>type=0x01, MAC addr</td><td>Client Identifier. Uniquely identifies this client. Typically 0x01 + MAC. Some systems use UUID instead.</td></tr>
+          <tr><td>Option 12</td><td>"laptop-hostname"</td><td>Hostname. Server may register this in DNS (DDNS). Optional.</td></tr>
+          <tr><td>Option 55</td><td>List of option codes</td><td>Parameter Request List: codes client wants server to send. Typically: 1 (subnet), 3 (gateway), 6 (DNS), 15 (domain), 28 (broadcast addr), 51 (lease time), 58 (T1), 59 (T2), 119 (domain search).</td></tr>
+          <tr><td>Option 50</td><td>previous IP (optional)</td><td>Requested IP Address. If client had a lease before, it asks for the same IP. Server may grant or deny.</td></tr>
+          <tr class="row-dhcp"><td>Option 255</td><td>0xFF</td><td>End option. Terminates option list. No Length or Value byte follows.</td></tr>
+        </tbody>
+      </table>
+      <p class="prose"><strong>Switch behavior:</strong> The broadcast frame is flooded to all ports in the same VLAN. Every device receives it. Only the DHCP server process responds.</p>
+      <div class="hex-block">
+<span class="h-comment">;; Raw hex snapshot — DHCPDISCOVER</span>
+<span class="h-offset">0000</span>  <span class="h-eth">ff ff ff ff ff ff</span>  <span class="h-eth">aa bb cc dd ee ff</span>  <span class="h-eth">08 00</span>  <span class="h-comment">; Eth: dst=BCAST, src=client, type=IPv4</span>
+<span class="h-offset">000e</span>  <span class="h-ip">45 00 01 48</span>  <span class="h-ip">xx xx</span>  <span class="h-ip">00 00</span>  <span class="h-ip">40 11</span>  <span class="h-ip">xx xx</span>  <span class="h-comment">; IP: ver=4,ihl=5,len=328,ttl=64,proto=UDP</span>
+<span class="h-offset">001a</span>  <span class="h-ip">00 00 00 00</span>  <span class="h-ip">ff ff ff ff</span>  <span class="h-comment">; IP: src=0.0.0.0, dst=255.255.255.255</span>
+<span class="h-offset">0022</span>  <span class="h-udp">00 44</span>  <span class="h-udp">00 43</span>  <span class="h-udp">xx xx</span>  <span class="h-udp">00 00</span>  <span class="h-comment">; UDP: src=68, dst=67, len, cksum=0</span>
+<span class="h-offset">002a</span>  <span class="h-dhcp">01</span> <span class="h-dhcp">01 06 00</span>  <span class="h-dhcp">3a 4f 21 bc</span>  <span class="h-comment">; DHCP: op=REQ,htype=ETH,hlen=6,hops=0,xid</span>
+<span class="h-offset">0036</span>  <span class="h-dhcp">00 00</span> <span class="h-dhcp">80 00</span>  <span class="h-comment">; secs=0, flags=0x8000 (broadcast bit set)</span>
+<span class="h-offset">003a</span>  <span class="h-dhcp">00 00 00 00</span> <span class="h-dhcp">00 00 00 00</span> <span class="h-dhcp">00 00 00 00</span> <span class="h-dhcp">00 00 00 00</span>  <span class="h-comment">; ciaddr,yiaddr,siaddr,giaddr — all zero</span>
+<span class="h-offset">004a</span>  <span class="h-dhcp">aa bb cc dd ee ff</span> <span class="h-dhcp">00 00 00 00 00 00 00 00 00 00</span>  <span class="h-comment">; chaddr = client MAC padded to 16 bytes</span>
+<span class="h-offset">...  </span>  <span class="h-comment">; 64 bytes sname + 128 bytes file (zeros)</span>
+<span class="h-offset">0116</span>  <span class="h-dhcp">63 82 53 63</span>  <span class="h-comment">; Magic Cookie 0x63825363 — DHCP starts here</span>
+<span class="h-offset">011a</span>  <span class="h-dhcp">35 01 01</span>  <span class="h-comment">; Option 53: DHCP Msg Type = 1 (DISCOVER)</span>
+<span class="h-offset">011d</span>  <span class="h-dhcp">37 09 01 03 06 0f 1c 33 3a 3b 77</span>  <span class="h-comment">; Option 55: Param Request List (9 items)</span>
+<span class="h-offset">0128</span>  <span class="h-dhcp">ff</span>  <span class="h-comment">; Option 255: END</span></div>
+      <div class="wireshark-box">
+        <div class="wireshark-title">🦈 Isolate DISCOVER packets</div>
+        <span class="wireshark-filter">dhcp.option.dhcp == 1</span>
+        <span class="wireshark-filter">bootp.option.dhcp_message_type == 1</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- OFFER -->
+
+  <div class="step dhcp" onclick="toggle(this)">
+    <div class="step-header">
+      <span class="step-num">O</span>
+      <div>
+        <div class="step-label">DHCPOFFER — "Here's an IP for you"</div>
+        <div class="step-desc">Server → Client · src server-IP · dst 255.255.255.255 · UDP 67→68</div>
+      </div>
+      <span class="step-arrow">▼</span>
+    </div>
+    <div class="step-body">
+      <p class="prose">Server receives DISCOVER, selects an IP from the pool, tentatively reserves it, and responds.</p>
+      <h4>Server-Side: IP Pool Management & Conflict Detection</h4>
+      <p class="prose">
+        Before offering an IP, a well-behaved server (per <span class="rfc">RFC 2131 §2.2</span>) performs <strong>conflict detection</strong>: 
+        it sends an <strong>ICMP ECHO REQUEST (ping)</strong> to the candidate IP. If no reply → IP is likely free → safe to offer. 
+        Some servers use ARP probe instead. This adds ~50ms delay but prevents duplicate IP assignment.
+      </p>
+      <p class="prose">
+        <strong>Reservation logic:</strong> If the server has a static reservation for this client's MAC (Option 61 / chaddr), 
+        it always offers that specific IP regardless of what's currently available in the dynamic pool.
+      </p>
+      <table class="pkt-table">
+        <thead><tr><th>Field</th><th>Value</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td>op</td><td>0x02 = BOOTREPLY</td><td>Server replying</td></tr>
+          <tr class="row-dhcp"><td>yiaddr</td><td>10.0.1.50</td><td>"Your IP Address" — the offered IP. First meaningful payload of DORA. Offset 16.</td></tr>
+          <tr><td>siaddr</td><td>10.0.1.1</td><td>Server's IP address. Offset 20.</td></tr>
+          <tr><td>xid</td><td>0x3A4F21BC</td><td>SAME as DISCOVER. Client matches this to know the offer is for them.</td></tr>
+          <tr><td>Dst IP</td><td>255.255.255.255</td><td>Still broadcast IF client set broadcast flag. Otherwise unicast to client MAC even though IP not yet assigned (server uses ARP bypass via raw socket to send unicast). RFC 2131 §4.1.</td></tr>
+          <tr><td colspan="3" style="padding:5px 10px;font-size:10px;color:var(--dhcp);font-weight:700;">── KEY OPTIONS ──</td></tr>
+          <tr class="row-dhcp"><td>Option 53</td><td>0x02 = DHCPOFFER</td><td>DHCP Message Type: Offer</td></tr>
+          <tr class="row-dhcp"><td>Option 51</td><td>e.g. 0x00015180 = 86400s</td><td>IP Address Lease Time. 4-byte unsigned integer. Seconds. 86400 = 24 hours. Critical field: governs entire lifecycle.</td></tr>
+          <tr><td>Option 1</td><td>255.255.255.0 = 0xFFFFFF00</td><td>Subnet Mask. 4 bytes.</td></tr>
+          <tr><td>Option 3</td><td>10.0.1.1</td><td>Router / Default Gateway. 4 bytes per gateway, can list multiple.</td></tr>
+          <tr><td>Option 6</td><td>8.8.8.8, 8.8.4.4</td><td>DNS Servers. 4 bytes each. First listed = primary.</td></tr>
+          <tr><td>Option 54</td><td>10.0.1.1</td><td>DHCP Server Identifier. Client uses this in REQUEST to say "I pick you". Essential when multiple servers exist.</td></tr>
+          <tr class="row-dhcp"><td>Option 58</td><td>43200s (T1)</td><td>Renewal Time. 50% of lease. At T1, client unicasts DHCPREQUEST to renewing server. RFC 2131 §4.4.5.</td></tr>
+          <tr class="row-dhcp"><td>Option 59</td><td>75600s (T2)</td><td>Rebinding Time. 87.5% of lease. At T2, client broadcasts to ANY server. Last resort before expiry.</td></tr>
+          <tr><td>Option 15</td><td>"company.com"</td><td>Domain Name. Added to /etc/resolv.conf as search domain. So "internal" resolves as "internal.company.com".</td></tr>
+        </tbody>
+      </table>
+      <p class="prose"><strong>Multiple servers?</strong> Client may receive multiple OFFERs from different servers. Per <span class="rfc">RFC 2131 §4.4.1</span>, 
+      client typically selects the <em>first</em> OFFER received. The chosen server is recorded via Option 54. The REQUEST (broadcast) notifies all servers of the choice.</p>
+      <div class="wireshark-box">
+        <div class="wireshark-title">🦈 Filter</div>
+        <span class="wireshark-filter">dhcp.option.dhcp == 2</span>
+        <span class="wireshark-note">See offered IP: dhcp.ip.your_client_ip field in packet details.</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- REQUEST -->
+
+  <div class="step dhcp" onclick="toggle(this)">
+    <div class="step-header">
+      <span class="step-num">R</span>
+      <div>
+        <div class="step-label">DHCPREQUEST — "I accept the offer from server X"</div>
+        <div class="step-desc">Client → Broadcast · STILL 0.0.0.0 → 255.255.255.255 · xid unchanged</div>
+      </div>
+      <span class="step-arrow">▼</span>
+    </div>
+    <div class="step-body">
+      <p class="prose">
+        Client commits to one OFFER. This message is <strong>still sent as a broadcast</strong> even though the client now knows the server's IP. 
+        Why? <span class="rfc">RFC 2131 §4.3.2</span>: All DHCP servers on the LAN must see this REQUEST so they can release their tentative IP reservations for this client.
+      </p>
+      <table class="pkt-table">
+        <thead><tr><th>Field</th><th>Value</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td>Dst IP</td><td>255.255.255.255</td><td>Broadcast — by design, so ALL servers see this.</td></tr>
+          <tr><td>Src IP</td><td>0.0.0.0</td><td>Still no IP configured. Client is in REQUESTING state.</td></tr>
+          <tr><td>xid</td><td>0x3A4F21BC</td><td>Same transaction ID as DISCOVER. Unbroken chain.</td></tr>
+          <tr class="row-dhcp"><td>Option 53</td><td>0x03 = DHCPREQUEST</td><td>Message Type: Request</td></tr>
+          <tr class="row-dhcp"><td>Option 54</td><td>10.0.1.1</td><td>Server Identifier of the CHOSEN server. Other servers read this: "Was that me? No → discard my reservation."</td></tr>
+          <tr class="row-dhcp"><td>Option 50</td><td>10.0.1.50</td><td>Requested IP Address — the IP from the accepted OFFER. Server verifies this matches what it offered.</td></tr>
+          <tr><td>ciaddr</td><td>0.0.0.0</td><td>Still 0 — IP not yet officially assigned (that happens after ACK)</td></tr>
+        </tbody>
+      </table>
+      <div class="lab-box">
+        <div class="lab-title">🔬 Lab: Observe DORA</div>
+        <span class="lab-cmd">sudo dhclient -v eth0 2>&1 | grep -A2 "DHCP"</span>
+        <span class="lab-cmd">sudo tcpdump -i eth0 port 67 or port 68 -n</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ACK -->
+
+  <div class="step dhcp" onclick="toggle(this)">
+    <div class="step-header">
+      <span class="step-num">A</span>
+      <div>
+        <div class="step-label">DHCPACK — "Confirmed. IP is yours."</div>
+        <div class="step-desc">Server → Client · IP officially assigned · Lease timers begin</div>
+      </div>
+      <span class="step-arrow">▼</span>
+    </div>
+    <div class="step-body">
+      <p class="prose">Server confirms the IP assignment. After receiving ACK, the client configures the interface and starts all lease timers.</p>
+      <table class="pkt-table">
+        <thead><tr><th>Field</th><th>Value</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td>Option 53</td><td>0x05 = DHCPACK</td><td>Message Type 5 = ACK. (4 = NACK — server declines, client must restart from DISCOVER)</td></tr>
+          <tr class="row-dhcp"><td>yiaddr</td><td>10.0.1.50</td><td>The assigned IP. Now official. Client will configure interface with this.</td></tr>
+          <tr><td>All options</td><td>same as OFFER</td><td>Subnet, gateway, DNS, lease time, T1, T2 — all repeated in ACK as the "official" values.</td></tr>
+        </tbody>
+      </table>
+      <h4>What the client does after ACK <span class="rfc">RFC 2131 §4.4.1</span></h4>
+      <div class="code-block"><span class="cm">/* Kernel netlink calls — systemd-networkd or dhclient */</span>
+<span class="cm">// 1. Configure IP on interface</span>
+<span class="fn">RTM_NEWADDR</span>: eth0 inet 10.0.1.50/24 scope global
+
+<span class="cm">// 2. Set default route (from Option 3)</span>
+<span class="fn">RTM_NEWROUTE</span>: default via 10.0.1.1 dev eth0 proto dhcp metric 100
+
+<span class="cm">// 3. Add local subnet route</span>
+<span class="fn">RTM_NEWROUTE</span>: 10.0.1.0/24 dev eth0 proto kernel scope link src 10.0.1.50
+
+<span class="cm">// 4. Update DNS resolver</span>
+<span class="nm">echo</span> “nameserver 8.8.8.8” > /etc/resolv.conf   <span class="cm">// or notify systemd-resolved</span>
+<span class="nm">echo</span> “search company.com” >> /etc/resolv.conf
+
+<span class="cm">// 5. Start lease timers</span>
+T1 = lease_time × 0.5   <span class="cm">// = 43200s — unicast renewal to server</span>
+T2 = lease_time × 0.875 <span class="cm">// = 75600s — broadcast rebinding to any server</span>
+T_expire = lease_time   <span class="cm">// = 86400s — IP becomes invalid</span></div>
+<h4>Gratuitous ARP — Post-DHCP Conflict Check</h4>
+<p class="prose">
+After configuring the IP, the client sends a <strong>Gratuitous ARP</strong> <span class="rfc">RFC 5227</span>:
+“Is anyone else using 10.0.1.50?” This is actually an <strong>ARP Probe</strong> first (<code>SPA=0.0.0.0</code>),
+then an <strong>ARP Announcement</strong> (<code>SPA=TPA=10.0.1.50</code>). If any device replies to the probe → IP conflict → client sends DHCPDECLINE and restarts.
+</p>
+<div class="wireshark-box">
+<div class="wireshark-title">🦈 Capture Gratuitous ARP</div>
+<span class="wireshark-filter">arp.opcode == 1 && arp.src.proto_ipv4 == 10.0.1.50</span>
+</div>
+</div>
+
+  </div>
+
+  <!-- LEASE LIFECYCLE -->
+
+  <div class="step dhcp" onclick="toggle(this)">
+    <div class="step-header">
+      <span class="step-num">⏱</span>
+      <div>
+        <div class="step-label">Lease Lifecycle — RENEWING, REBINDING, DECLINE, RELEASE, INFORM</div>
+        <div class="step-desc">What happens after BOUND — complete lifecycle with timing</div>
+      </div>
+      <span class="step-arrow">▼</span>
+    </div>
+    <div class="step-body">
+      <div class="grid-2">
+        <div class="card dhcp">
+          <div class="card-title">🔄 DHCPREQUEST (Renewing at T1)</div>
+          <p class="prose" style="font-size:12px;">At T1 (50% lease), client sends DHCPREQUEST <strong>unicast</strong> directly to the server's IP. 
+          Only that server sees it. If ACK → lease reset. If no response → wait for T2.</p>
+        </div>
+        <div class="card dhcp">
+          <div class="card-title">📡 DHCPREQUEST (Rebinding at T2)</div>
+          <p class="prose" style="font-size:12px;">At T2 (87.5% lease), unicast failed. Client broadcasts to ANY server. 
+          Any DHCP server can respond. If still no ACK by expiry → IP invalid, full DORA restarts.</p>
+        </div>
+        <div class="card dhcp">
+          <div class="card-title">🚫 DHCPDECLINE (Option 53 = 4)</div>
+          <p class="prose" style="font-size:12px;">Client detects IP conflict via ARP probe after ACK. Sends DECLINE to server 
+          (includes Option 50 with the conflicting IP). Server marks IP as "declined/bad", removes from pool temporarily. 
+          Client restarts DORA.</p>
+        </div>
+        <div class="card dhcp">
+          <div class="card-title">👋 DHCPRELEASE (Option 53 = 7)</div>
+          <p class="prose" style="font-size:12px;">Client voluntarily releases its IP (on shutdown). Unicast to server. 
+          Server may make IP available sooner. Not mandatory — lease expires naturally if no release sent. 
+          Note: <code>ip link set eth0 down</code> does NOT automatically release.</p>
+        </div>
+        <div class="card dhcp">
+          <div class="card-title">ℹ️ DHCPINFORM (Option 53 = 8)</div>
+          <p class="prose" style="font-size:12px;">Client already has a static IP but wants network config (DNS, gateway, domain). 
+          Sends INFORM with ciaddr set to its current IP. Server replies with ACK containing options but no yiaddr. 
+          Used in corporate environments with mixed static/dynamic addressing.</p>
+        </div>
+        <div class="card dhcp">
+          <div class="card-title">❌ DHCPNAK (Option 53 = 6)</div>
+          <p class="prose" style="font-size:12px;">Server rejects REQUEST. Happens when client requests an IP that's expired, 
+          out of scope, or conflicts. Client must restart from DISCOVER. If client is rebinding on a new network, 
+          NAK triggers full reinitialization.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- DHCP SECURITY -->
+
+  <h3>DHCP Security Analysis <span class="rfc">RFC 3118 — DHCP Auth (never adopted)</span></h3>
+  <div class="step attack" onclick="toggle(this)">
+    <div class="step-header">
+      <span class="step-num">⚔</span>
+      <div>
+        <div class="step-label">DHCP Starvation Attack + Rogue Server MITM</div>
+        <div class="step-desc">Pool exhaustion → MITM via malicious gateway/DNS injection</div>
+      </div>
+      <span class="step-arrow">▼</span>
+    </div>
+    <div class="step-body">
+      <div class="attack-box">
+        <div class="attack-title">⚔ DHCP Starvation Attack</div>
+        <p class="prose" style="font-size:12px;">
+          Attacker uses <code>gobbler</code> or <code>yersinia</code> to flood DHCPDISCOVER packets with randomly spoofed source MACs 
+          (each unique — spoofed via raw sockets). Each DISCOVER causes the server to reserve an IP. 
+          The pool (e.g., 10.0.1.1–10.0.1.254 = 253 IPs) is exhausted in seconds. 
+          New legitimate clients receive no IP. <strong>DoS against network onboarding.</strong>
+        </p>
+        <div class="lab-box" style="margin:8px 0;">
+          <div class="lab-title">⚔ Attack Tool</div>
+          <span class="lab-cmd">sudo yersinia -I  # interactive mode, select DHCP starvation</span>
+          <span class="lab-cmd">sudo gobbler -I eth0  # floods with random MACs</span>
+        </div>
+        <div class="attack-title" style="margin-top:12px;">⚔ Rogue DHCP Server → Full MITM</div>
+        <p class="prose" style="font-size:12px;">
+          <strong>Phase 1:</strong> Attacker exhausts legitimate DHCP pool (starvation). 
+          <strong>Phase 2:</strong> Attacker starts their own DHCP server (e.g. <code>dnsmasq</code>). 
+          <strong>Phase 3:</strong> Attacker's server responds to new DISCOVER packets offering:
+          Option 3 (Gateway) = attacker's IP, Option 6 (DNS) = attacker-controlled DNS.
+          <strong>Phase 4:</strong> All new clients route through attacker. DNS queries go to attacker's resolver. 
+          Attacker can return fake DNS responses → any domain resolves to attacker's server → credential harvesting.
+        </p>
+        <table class="pkt-table" style="margin-top:8px;">
+          <thead><tr><th>Normal OFFER</th><th>Rogue OFFER (MITM)</th></tr></thead>
+          <tbody>
+            <tr><td>Option 3: 10.0.1.1 (real gateway)</td><td style="color:var(--attack)">Option 3: 10.0.1.99 (attacker)</td></tr>
+            <tr><td>Option 6: 8.8.8.8 (Google DNS)</td><td style="color:var(--attack)">Option 6: 10.0.1.99 (fake DNS)</td></tr>
+            <tr><td>IP: 10.0.1.50 (from pool)</td><td style="color:var(--attack)">IP: 10.0.1.150 (still valid-looking)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="defense-box">
+        <div class="defense-title">🛡 Defenses</div>
+        <p class="prose" style="font-size:12px;">
+          <strong>DHCP Snooping</strong> (switch-level, per <span class="rfc">802.1Q</span>): 
+          Ports are classified as "trusted" (uplink to real DHCP server) or "untrusted" (access ports to clients). 
+          Switch drops DHCPOFFER/ACK/NAK from untrusted ports. Builds a snooping binding table: MAC→IP→Port→VLAN.
+          This table is also used by Dynamic ARP Inspection.<br><br>
+          <strong>Port Security:</strong> Limit the number of MACs per port (defeats starvation with random MACs).<br><br>
+          <strong>802.1X:</strong> Port-level authentication before ANY traffic (including DHCP) is allowed.<br><br>
+          <strong>RFC 3118 (DHCP Auth):</strong> Proposed shared secret authentication for DHCP messages. Never widely adopted due to key management complexity.
+          The fundamental problem: DHCP has zero authentication by design — any device can claim to be a DHCP server.
+        </p>
+        <div class="lab-box" style="margin:8px 0;">
+          <div class="lab-title">🔬 Cisco DHCP Snooping Config</div>
+          <span class="lab-cmd">ip dhcp snooping</span>
+          <span class="lab-cmd">ip dhcp snooping vlan 10</span>
+          <span class="lab-cmd">interface GigabitEthernet0/1  ! uplink to DHCP server</span>
+          <span class="lab-cmd">  ip dhcp snooping trust</span>
+        </div>
+      </div>
+      <p class="prose"><strong>What a passive attacker sees:</strong> Everything. DHCP is completely plaintext. 
+      A passive attacker on the same VLAN captures every DISCOVER, OFFER, REQUEST, ACK — learning every client's MAC, assigned IP, 
+      lease time, DNS servers, and hostname. Zero confidentiality by design.</p>
+    </div>
+  </div>
+
+  <div class="wireshark-box">
+    <div class="wireshark-title">🦈 Complete DHCP Wireshark Filter Reference</div>
+    <span class="wireshark-filter">dhcp</span> <span class="wireshark-note">— all DHCP traffic</span><br>
+    <span class="wireshark-filter">dhcp.option.dhcp == 1</span> <span class="wireshark-note">— DISCOVER only</span><br>
+    <span class="wireshark-filter">dhcp.option.dhcp == 2</span> <span class="wireshark-note">— OFFER only</span><br>
+    <span class="wireshark-filter">dhcp.option.dhcp == 3</span> <span class="wireshark-note">— REQUEST only</span><br>
+    <span class="wireshark-filter">dhcp.option.dhcp == 5</span> <span class="wireshark-note">— ACK only</span><br>
+    <span class="wireshark-filter">dhcp.ip.your_client_ip == 10.0.1.50</span> <span class="wireshark-note">— track specific IP assignment</span><br>
+    <span class="wireshark-filter">dhcp.hw.mac_addr == aa:bb:cc:dd:ee:ff</span> <span class="wireshark-note">— track specific client</span>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════
+     ARP SECTION
+═════════════════════════════════════════ -->
+
+<div class="page-section protocol-section" id="arp">
+  <div class="section-header">
+    <span class="section-icon">📡</span>
+    <div>
+      <div class="section-title arp">ARP — Address Resolution Protocol</div>
+      <div class="section-subtitle">RFC 826 · Layer 2.5 · No IP header · 28 bytes for IPv4/Ethernet</div>
+    </div>
+  </div>
+
+  <!-- WHY ARP -->
+
+  <div class="card arp">
+    <div class="card-title">2.1 — Why ARP Exists: The L2/L3 Address Gap</div>
+    <p class="prose">
+      Client now has IP <code>10.0.1.50</code>, gateway <code>10.0.1.1</code>. It wants to send DNS query to <code>8.8.8.8</code>. 
+      <strong>8.8.8.8 is NOT on the local subnet</strong> (10.0.1.0/24). So the routing decision is: 
+      send to default gateway (<code>10.0.1.1</code>). But Ethernet hardware needs a <em>MAC address</em>, not an IP.
+    </p>
+    <div class="code-block"><span class="cm">/* Kernel routing decision — ip_route_output_slow() */</span>
+destination = 8.8.8.8
+subnet_mask = 255.255.255.0 (= /24)
+local_subnet = 10.0.1.0/24
+
+<span class="fn">is_local</span> = (8.8.8.8 & 255.255.255.0) == (10.0.1.50 & 255.255.255.0)
+= (8.8.8.0)              == (10.0.1.0)
+= <span class="kw">FALSE</span>  → send to default gateway: 10.0.1.1
+
+<span class="cm">/* Now need MAC for 10.0.1.1 */</span>
+next_hop = 10.0.1.1
+<span class="fn">neigh_lookup</span>(&arp_tbl, &next_hop, dev); <span class="cm">// Check neighbour (ARP) cache</span>
+<span class="cm">// Cache miss → arp_solicit() → ARP REQUEST broadcast</span></div>
+<p class="prose">
+<strong>Critical insight:</strong> You almost <em>always</em> ARP for the <strong>gateway</strong>, not the actual destination.
+Because destinations are typically off-subnet. The router handles forwarding from there.
+ARP stays local — it only works within a single L2 broadcast domain.
+</p>
+
+  </div>
+
+  <!-- ARP CACHE -->
+
+  <div class="step arp" onclick="toggle(this)">
+    <div class="step-header">
+      <span class="step-num">1</span>
+      <div>
+        <div class="step-label">ARP Cache Check — Kernel Neighbour Subsystem</div>
+        <div class="step-desc">Linux: /proc/net/arp · NUD states · Timeout behavior</div>
+      </div>
+      <span class="step-arrow">▼</span>
+    </div>
+    <div class="step-body">
+      <p class="prose">Before sending any ARP packet, the kernel checks its neighbour (ARP) cache:</p>
+      <div class="code-block"><span class="nm">ip neigh show</span>  <span class="cm"># or: arp -a</span>
+10.0.1.1 dev eth0 lladdr <span class="kw">bb:bb:bb:bb:bb:bb</span> REACHABLE  <span class="cm">← hit</span>
+10.0.1.20 dev eth0 lladdr cc:cc:cc:cc:cc:cc STALE     <span class="cm">← needs probe</span>
+10.0.1.99 dev eth0  INCOMPLETE                         <span class="cm">← ARP in-flight</span></div>
+      <h4>NUD (Neighbour Unreachability Detection) States</h4>
+      <table class="pkt-table">
+        <thead><tr><th>State</th><th>Meaning</th><th>Next Action</th></tr></thead>
+        <tbody>
+          <tr class="row-arp"><td>INCOMPLETE</td><td>ARP request sent, waiting for reply</td><td>Queue packets, resend ARP up to 3× </td></tr>
+          <tr class="row-arp"><td>REACHABLE</td><td>Recently confirmed reachable (got reply or traffic)</td><td>Use directly — no ARP needed</td></tr>
+          <tr class="row-arp"><td>STALE</td><td>Entry exists but reachability unconfirmed (timed out)</td><td>Use for now, but send probe on next TX</td></tr>
+          <tr class="row-arp"><td>DELAY</td><td>Waiting for upper-layer confirmation (TCP ACK etc)</td><td>If no confirm in 5s → PROBE state</td></tr>
+          <tr class="row-arp"><td>PROBE</td><td>Sending unicast ARP to confirm (not broadcast)</td><td>3 probes, 750ms apart. No reply → FAILED</td></tr>
+          <tr class="row-arp"><td>FAILED</td><td>Unreachable — no ARP reply received</td><td>Entry deleted. Traffic drops.</td></tr>
+          <tr><td>PERMANENT</td><td>Static entry (set manually)</td><td>Never expires, never probed</td></tr>
+        </tbody>
+      </table>
+      <p class="prose">Linux ARP cache timeout: <code>net.ipv4.neigh.default.gc_stale_time = 60s</code>. 
+      Windows: 15–45 seconds (randomized to prevent synchronization flooding). Both are tunable.</p>
+      <div class="lab-box">
+        <div class="lab-title">🔬 ARP Cache Commands</div>
+        <span class="lab-cmd">ip neigh show</span>
+        <span class="lab-cmd">ip neigh flush all</span>
+        <span class="lab-cmd">cat /proc/net/arp</span>
+        <span class="lab-cmd">arp -a  # BSD-style output</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ARP REQUEST -->
+
+  <div class="step arp" onclick="toggle(this)">
+    <div class="step-header">
+      <span class="step-num">2</span>
+      <div>
+        <div class="step-label">ARP REQUEST — Full 28-byte Packet Anatomy</div>
+        <div class="step-desc">Broadcast frame · Layer 2.5 · No IP header · EtherType 0x0806</div>
+      </div>
+      <span class="step-arrow">▼</span>
+    </div>
+    <div class="step-body">
+      <p class="prose">
+        ARP is a <strong>Layer 2.5 protocol</strong> — it carries IP addresses (L3 concept) but is encapsulated directly in an 
+        Ethernet frame (L2) with EtherType 0x0806. There is NO IP header, NO UDP/TCP. 
+        ARP cannot be routed — TTL field doesn't exist. <span class="rfc">RFC 826</span>
+      </p>
+      <table class="pkt-table">
+        <thead><tr><th>Field / Offset</th><th>Value</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td colspan="3" style="background:rgba(245,158,11,0.08);color:var(--dhcp);font-weight:700;font-size:10px;padding:5px 10px;">── ETHERNET FRAME HEADER (14 bytes) ──</td></tr>
+          <tr class="row-arp"><td>Dst MAC / offset 0</td><td>FF:FF:FF:FF:FF:FF</td><td>Broadcast — all devices on segment receive this. No unicast because we don't know the MAC yet.</td></tr>
+          <tr><td>Src MAC / offset 6</td><td>AA:BB:CC:DD:EE:FF</td><td>Sender's (client's) MAC address</td></tr>
+          <tr class="row-arp"><td>EtherType / offset 12</td><td>0x08 0x06</td><td>EtherType for ARP. (0x0800=IPv4, 0x86DD=IPv6, 0x0806=ARP). This is how the receiving NIC knows to hand it to the ARP stack, not IP stack.</td></tr>
+          <tr><td colspan="3" style="background:rgba(16,185,129,0.08);color:var(--arp);font-weight:700;font-size:10px;padding:5px 10px;">── ARP FIXED HEADER (8 bytes) — offset 14 ──</td></tr>
+          <tr class="row-arp"><td>HTYPE / offset 14</td><td>0x00 0x01</td><td>Hardware Type = 1 = Ethernet. Tells ARP what kind of hardware addresses are in the payload. (6 = IEEE 802, etc.)</td></tr>
+          <tr class="row-arp"><td>PTYPE / offset 16</td><td>0x08 0x00</td><td>Protocol Type = 0x0800 = IPv4. What kind of protocol addresses. Reuses EtherType values for consistency.</td></tr>
+          <tr><td>HLEN / offset 18</td><td>0x06</td><td>Hardware address length = 6 bytes (Ethernet MAC)</td></tr>
+          <tr><td>PLEN / offset 19</td><td>0x04</td><td>Protocol address length = 4 bytes (IPv4)</td></tr>
+          <tr class="row-arp"><td>OPER / offset 20</td><td>0x00 0x01</td><td>Operation: 1 = ARP REQUEST, 2 = ARP REPLY. (3=RARP REQUEST, 4=RARP REPLY — obsolete)</td></tr>
+          <tr><td colspan="3" style="background:rgba(16,185,129,0.08);color:var(--arp);font-weight:700;font-size:10px;padding:5px 10px;">── ARP PAYLOAD (20 bytes for IPv4/Ethernet) — offset 22 ──</td></tr>
+          <tr class="row-arp"><td>SHA / offset 22</td><td>AA:BB:CC:DD:EE:FF</td><td>Sender Hardware Address — client's MAC. All hosts update their ARP cache with this mapping.</td></tr>
+          <tr class="row-arp"><td>SPA / offset 28</td><td>10.0.1.50</td><td>Sender Protocol Address — client's IP. Hosts learn "10.0.1.50 is at AA:BB:CC..." from this.</td></tr>
+          <tr class="row-arp"><td>THA / offset 32</td><td>00:00:00:00:00:00</td><td>Target Hardware Address — UNKNOWN. This is what we're asking for. Zero means "I don't know".</td></tr>
+          <tr class="row-arp"><td>TPA / offset 38</td><td>10.0.1.1</td><td>Target Protocol Address — the IP we want the MAC for. Devices check: "Is that me?"</td></tr>
+          <tr><td colspan="3" style="padding:5px 10px;font-size:10px;color:var(--text3);">── ETHERNET FCS (4 bytes) — appended by NIC hardware — offset 42 ──</td></tr>
+          <tr><td>FCS / offset 42</td><td>CRC-32</td><td>CRC-32 over the entire frame. Hardware-computed on TX, hardware-verified on RX. Corrupt frame → silently dropped. No retransmit at L2.</td></tr>
+        </tbody>
+      </table>
+      <div class="hex-block">
+<span class="h-comment">;; ARP REQUEST — complete hex (46 bytes payload + 4 FCS)</span>
+<span class="h-offset">0000</span>  <span class="h-eth">ff ff ff ff ff ff</span>  <span class="h-comment">; Eth dst: broadcast</span>
+<span class="h-offset">0006</span>  <span class="h-eth">aa bb cc dd ee ff</span>  <span class="h-comment">; Eth src: client MAC</span>
+<span class="h-offset">000c</span>  <span class="h-eth">08 06</span>             <span class="h-comment">; EtherType: ARP</span>
+<span class="h-offset">000e</span>  <span class="h-arp">00 01</span>             <span class="h-comment">; HTYPE: Ethernet</span>
+<span class="h-offset">0010</span>  <span class="h-arp">08 00</span>             <span class="h-comment">; PTYPE: IPv4</span>
+<span class="h-offset">0012</span>  <span class="h-arp">06</span>               <span class="h-comment">; HLEN: 6</span>
+<span class="h-offset">0013</span>  <span class="h-arp">04</span>               <span class="h-comment">; PLEN: 4</span>
+<span class="h-offset">0014</span>  <span class="h-arp">00 01</span>             <span class="h-comment">; OPER: REQUEST</span>
+<span class="h-offset">0016</span>  <span class="h-arp">aa bb cc dd ee ff</span>  <span class="h-comment">; SHA: client MAC (sender hardware addr)</span>
+<span class="h-offset">001c</span>  <span class="h-arp">0a 00 01 32</span>       <span class="h-comment">; SPA: 10.0.1.50 (sender protocol addr)</span>
+<span class="h-offset">0020</span>  <span class="h-arp">00 00 00 00 00 00</span>  <span class="h-comment">; THA: 00:00:00:00:00:00 (UNKNOWN — the answer we want)</span>
+<span class="h-offset">0026</span>  <span class="h-arp">0a 00 01 01</span>       <span class="h-comment">; TPA: 10.0.1.1 (target IP — gateway)</span>
+<span class="h-offset">002a</span>  <span class="h-comment">; [18 bytes padding to reach minimum 64-byte Ethernet frame]</span>
+<span class="h-offset">003c</span>  <span class="h-comment">; [FCS: 4 bytes CRC-32 appended by NIC hardware]</span></div>
+      <h4>Kernel Structure — struct arphdr</h4>
+      <div class="code-block"><span class="cm">/* linux/if_arp.h */</span>
+<span class="kw">struct</span> <span class="nm">arphdr</span> {
+    __be16 ar_hrd;   <span class="cm">/* HTYPE: hardware format   */</span>
+    __be16 ar_pro;   <span class="cm">/* PTYPE: protocol format   */</span>
+    __u8   ar_hln;   <span class="cm">/* HLEN: hardware addr len  */</span>
+    __u8   ar_pln;   <span class="cm">/* PLEN: protocol addr len  */</span>
+    __be16 ar_op;    <span class="cm">/* OPER: ARP opcode         */</span>
+    <span class="cm">/* Followed in memory by: SHA, SPA, THA, TPA */</span>
+};
+
+<span class="cm">/* Neighbour cache entry */</span>
+<span class="kw">struct</span> <span class="nm">neighbour</span> {
+__u8              primary_key[]; <span class="cm">/* IP address */</span>
+unsigned char     ha[MAX_ADDR_LEN]; <span class="cm">/* MAC address */</span>
+<span class="kw">struct</span> <span class="nm">neigh_table</span> *tbl;
+<span class="kw">unsigned char</span>     nud_state;     <span class="cm">/* NUD_REACHABLE etc */</span>
+unsigned long     confirmed;     <span class="cm">/* timestamp */</span>
+};</div>
+</div>
+
+  </div>
+
+  <!-- ARP REPLY -->
+
+  <div class="step arp" onclick="toggle(this)">
+    <div class="step-header">
+      <span class="step-num">3</span>
+      <div>
+        <div class="step-label">ARP REPLY — Unicast Answer + Cache Update</div>
+        <div class="step-desc">Gateway → Client · UNICAST · OPER=2 · All hosts learn sender mapping</div>
+      </div>
+      <span class="step-arrow">▼</span>
+    </div>
+    <div class="step-body">
+      <p class="prose">
+        The gateway recognizes its own IP in TPA, computes the reply, and sends it <strong>unicast</strong> 
+        back to the requester (using SHA from the request as the destination MAC).
+      </p>
+      <table class="pkt-table">
+        <thead><tr><th>Field</th><th>Value</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td>Eth Dst MAC</td><td>AA:BB:CC:DD:EE:FF</td><td>Client's MAC (from SHA of request). UNICAST — only client receives this.</td></tr>
+          <tr><td>Eth Src MAC</td><td>BB:BB:BB:BB:BB:BB</td><td>Gateway's MAC</td></tr>
+          <tr><td>EtherType</td><td>0x0806</td><td>ARP</td></tr>
+          <tr class="row-arp"><td>OPER</td><td>0x0002 = REPLY</td><td>This is the answer</td></tr>
+          <tr class="row-arp"><td>SHA</td><td>BB:BB:BB:BB:BB:BB</td><td>Gateway's MAC ← THE ANSWER. Client stores this in ARP cache → state: REACHABLE.</td></tr>
+          <tr class="row-arp"><td>SPA</td><td>10.0.1.1</td><td>Gateway's IP</td></tr>
+          <tr><td>THA</td><td>AA:BB:CC:DD:EE:FF</td><td>Client's MAC (echoed from request's SHA)</td></tr>
+          <tr><td>TPA</td><td>10.0.1.50</td><td>Client's IP (echoed from request's SPA)</td></tr>
+        </tbody>
+      </table>
+      <p class="prose">
+        <strong>Passive cache learning:</strong> All other hosts that <em>saw</em> the ARP REQUEST (broadcast) update their own ARP cache 
+        with the SHA→SPA mapping: "10.0.1.50 is at AA:BB:CC...". This is by design <span class="rfc">RFC 826</span> 
+        but creates the attack surface for ARP poisoning.
+      </p>
+      <p class="prose">
+        After the reply, the client's queued IP packet (the DNS query or whatever triggered ARP) is immediately sent 
+        using the now-known MAC: <code>Eth Dst: BB:BB:BB:BB (gateway) | IP Dst: 8.8.8.8 | payload...</code>
+      </p>
+      <div class="wireshark-box">
+        <div class="wireshark-title">🦈 ARP Wireshark Filters</div>
+        <span class="wireshark-filter">arp</span> <span class="wireshark-note">— all ARP</span><br>
+        <span class="wireshark-filter">arp.opcode == 1</span> <span class="wireshark-note">— requests only</span><br>
+        <span class="wireshark-filter">arp.opcode == 2</span> <span class="wireshark-note">— replies only</span><br>
+        <span class="wireshark-filter">arp.dst.proto_ipv4 == 10.0.1.1</span> <span class="wireshark-note">— ARPs asking for gateway</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- GRATUITOUS ARP -->
+
+  <div class="step arp" onclick="toggle(this)">
+    <div class="step-header">
+      <span class="step-num">4</span>
+      <div>
+        <div class="step-label">Gratuitous ARP — Announcement + Conflict Detection</div>
+        <div class="step-desc">SPA = TPA = own IP · Used after DHCP · Also exploited in ARP spoofing</div>
+      </div>
+      <span class="step-arrow">▼</span>
+    </div>
+    <div class="step-body">
+      <p class="prose">
+        A Gratuitous ARP is an ARP where the sender announces itself without being asked. 
+        <code>SPA = TPA = sender's own IP</code>. <code>THA = 00:00:00:00:00:00</code> (for probe) or <code>FF:FF:FF:FF:FF:FF</code> (for announcement). 
+        Sent as broadcast.
+      </p>
+      <table class="pkt-table">
+        <thead><tr><th>Field</th><th>Probe (conflict detection)</th><th>Announcement (claim IP)</th></tr></thead>
+        <tbody>
+          <tr><td>Eth Dst</td><td>FF:FF:FF:FF:FF:FF</td><td>FF:FF:FF:FF:FF:FF</td></tr>
+          <tr class="row-arp"><td>SHA</td><td>client's MAC</td><td>client's MAC</td></tr>
+          <tr class="row-arp"><td>SPA</td><td>0.0.0.0 (not claimed yet)</td><td>10.0.1.50 (claiming this IP)</td></tr>
+          <tr><td>THA</td><td>00:00:00:00:00:00</td><td>00:00:00:00:00:00</td></tr>
+          <tr class="row-arp"><td>TPA</td><td>10.0.1.50 (probing for conflict)</td><td>10.0.1.50 (same as SPA)</td></tr>
+          <tr><td>Purpose</td><td>"Does anyone have 10.0.1.50?" If reply → conflict!</td><td>"I am 10.0.1.50, update your caches!"</td></tr>
+        </tbody>
+      </table>
+      <p class="prose">
+        <strong>Use cases:</strong> (1) Post-DHCP conflict detection. (2) VM live migration — new host sends GARP to update switch MAC tables and all host ARP caches. 
+        (3) HSRP/VRRP failover — backup router sends GARP when it takes over virtual IP. 
+        (4) <span class="atk-t">ARP spoofing attacks exploit GARP</span> — attacker sends fake GARP claiming gateway's IP with their own MAC.
+      </p>
+    </div>
+  </div>
+
+  <!-- PROXY ARP -->
+
+  <div class="step arp" onclick="toggle(this)">
+    <div class="step-header">
+      <span class="step-num">5</span>
+      <div>
+        <div class="step-label">Proxy ARP — Router Answering on Behalf of Remote Hosts</div>
+        <div class="step-desc">RFC 1027 · Router lies about being another device · Dangerous when misconfigured</div>
+      </div>
+      <span class="step-arrow">▼</span>
+    </div>
+    <div class="step-body">
+      <p class="prose">
+        When Proxy ARP is enabled on a router interface, the router answers ARP requests for IPs that are on <em>other</em> subnets, 
+        responding with its own MAC. Host A sends traffic thinking it's going directly to Host B, 
+        but it actually goes through the router.
+      </p>
+      <p class="prose">
+        <strong>When useful:</strong> Legacy VPNs, ISP edge aggregation, hosts configured without a default gateway. 
+        Allows communication between hosts on different subnets without proper routing config.<br>
+        <strong>When dangerous:</strong> Can cause routing loops, exposes internal topology, makes ARP tables inconsistent. 
+        Most modern networks disable it: <code>no ip proxy-arp</code> on Cisco interfaces.
+      </p>
+      <div class="lab-box">
+        <div class="lab-title">🔬 Check Proxy ARP Status</div>
+        <span class="lab-cmd">cat /proc/sys/net/ipv4/conf/eth0/proxy_arp  # 0=off, 1=on</span>
+        <span class="lab-cmd">sysctl net.ipv4.conf.all.proxy_arp</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ARP SECURITY -->
+
+  <h3>ARP Security Analysis</h3>
+  <div class="step attack" onclick="toggle(this)">
+    <div class="step-header">
+      <span class="step-num">⚔</span>
+      <div>
+        <div class="step-label">ARP Spoofing / Poisoning — Full Attack Flow</div>
+        <div class="step-desc">Unsolicited GARP → cache poisoning → MITM → intercept all traffic</div>
+      </div>
+      <span class="step-arrow">▼</span>
+    </div>
+    <div class="step-body">
+      <div class="attack-box">
+        <div class="attack-title">⚔ ARP Spoofing — Step by Step</div>
+        <div class="seq-diagram">
+          <div class="seq-row"><span class="seq-from">Attacker</span><span class="seq-arrow">→ GARP →</span><span class="seq-to">Victim</span><span class="seq-label atk">"10.0.1.1 is at ATTACKER:MAC" (fake gateway)</span></div>
+          <div class="seq-row"><span class="seq-from">Attacker</span><span class="seq-arrow">→ GARP →</span><span class="seq-to">Gateway</span><span class="seq-label atk">"10.0.1.50 is at ATTACKER:MAC" (fake victim)</span></div>
+          <div class="seq-divider"></div>
+          <div class="seq-row"><span class="seq-from">Victim</span><span class="seq-arrow">→ Eth:ATTACKER →</span><span class="seq-to">Attacker</span><span class="seq-label">All outbound traffic flows to attacker instead of gateway</span></div>
+          <div class="seq-row"><span class="seq-from">Attacker</span><span class="seq-arrow">→ forwards →</span><span class="seq-to">Gateway</span><span class="seq-label">Attacker reads/modifies, then forwards (MITM)</span></div>
+        </div>
+        <p class="prose" style="font-size:12px;margin-top:8px;">
+          The malicious ARP packet: <code>SHA=ATTACKER:MAC, SPA=10.0.1.1, THA=VICTIM:MAC, TPA=10.0.1.50</code>. 
+          Victim's kernel receives this UNSOLICITED reply and updates its ARP cache: <code>10.0.1.1 → ATTACKER:MAC</code>. 
+          Now all traffic destined for the gateway (i.e., the internet) goes through attacker. 
+          Attacker enables IP forwarding (<code>echo 1 > /proc/sys/net/ipv4/ip_forward</code>) so traffic flows and victim is unaware.
+        </p>
+        <div class="lab-box" style="margin:8px 0;">
+          <div class="lab-title">⚔ Attack Commands</div>
+          <span class="lab-cmd">arpspoof -i eth0 -t 10.0.1.50 10.0.1.1  # tell victim "I am the gateway"</span>
+          <span class="lab-cmd">arpspoof -i eth0 -t 10.0.1.1 10.0.1.50  # tell gateway "I am the victim"</span>
+          <span class="lab-cmd">echo 1 > /proc/sys/net/ipv4/ip_forward   # enable forwarding (MITM, not DoS)</span>
+        </div>
+        <p class="prose" style="font-size:12px;">
+          <strong>Victim's ARP cache after attack:</strong><br>
+          <code>ip neigh show</code> → <code>10.0.1.1 dev eth0 lladdr <span style="color:var(--attack)">ATTACKER:MAC</span> REACHABLE</code> ← poisoned!
+        </p>
+        <p class="prose" style="font-size:12px;">
+          <strong>ARP cache poisoning via REQUEST:</strong> Even ARP <em>requests</em> can poison caches. 
+          When host A broadcasts ARP request with SHA/SPA set to forged values, all hosts on the segment 
+          that process the request update their cache with the forged SHA→SPA mapping. 
+          No reply needed — the request itself carries the poisoning payload.
+        </p>
+      </div>
+      <div class="defense-box">
+        <div class="defense-title">🛡 Dynamic ARP Inspection (DAI)</div>
+        <p class="prose" style="font-size:12px;">
+          DAI runs on managed switches and validates every ARP packet against the DHCP snooping binding table 
+          (which maps MAC→IP→port→VLAN, populated during DHCP). 
+          If an ARP reply claims "10.0.1.1 is at MAC X" but the DHCP table shows 10.0.1.1 was never assigned to MAC X → packet dropped and alert fired. 
+          Eliminates ARP spoofing on access ports.
+        </p>
+        <div class="lab-box" style="margin:8px 0;">
+          <div class="lab-title">🛡 Cisco DAI Config</div>
+          <span class="lab-cmd">ip arp inspection vlan 10</span>
+          <span class="lab-cmd">interface GigabitEthernet0/1  ! uplink</span>
+          <span class="lab-cmd">  ip arp inspection trust</span>
+          <span class="lab-cmd">ip arp inspection validate src-mac dst-mac ip</span>
+        </div>
+        <p class="prose" style="font-size:12px;">
+          <strong>Other defenses:</strong> Static ARP (<code>arp -s 10.0.1.1 bb:bb:bb:bb:bb:bb</code>) — 
+          impractical at scale. <code>arpwatch</code> — monitors ARP tables and alerts on changes. 
+          Network segmentation — limits blast radius. 802.1X — prevents unauthorized devices from even joining.
+        </p>
+      </div>
+      <h4>IPv6 Replacement: NDP (Neighbor Discovery Protocol) <span class="rfc">RFC 4861</span></h4>
+      <p class="prose" style="font-size:12px;">
+        IPv6 replaces ARP with NDP, using ICMPv6 messages: <strong>Neighbor Solicitation</strong> (like ARP request) and 
+        <strong>Neighbor Advertisement</strong> (like ARP reply). Marginally more secure — SEND (Secure Neighbor Discovery, <span class="rfc">RFC 3971</span>) 
+        adds cryptographic authentication using RSA signatures. But SEND adoption is nearly zero. NDP is still vulnerable to spoofing without SEND.
+        <code>Solicited-Node multicast</code> is used instead of broadcast, reducing unnecessary interruptions.
+      </p>
+    </div>
+  </div>
+
+  <div class="wireshark-box">
+    <div class="wireshark-title">🦈 Complete ARP Filter Reference</div>
+    <span class="wireshark-filter">arp</span><br>
+    <span class="wireshark-filter">arp.opcode == 1</span> <span class="wireshark-note">— requests</span><br>
+    <span class="wireshark-filter">arp.opcode == 2</span> <span class="wireshark-note">— replies</span><br>
+    <span class="wireshark-filter">arp.src.proto_ipv4 == arp.dst.proto_ipv4</span> <span class="wireshark-note">— gratuitous ARP (SPA==TPA)</span><br>
+    <span class="wireshark-filter">arp.duplicate-address-detected</span> <span class="wireshark-note">— Wireshark flags duplicate IP</span><br>
+    <span class="wireshark-filter">arp.opcode == 2 && arp.src.hw_mac != eth.src</span> <span class="wireshark-note">— possible spoofing (MAC mismatch)</span>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════
+     DNS SECTION
+═════════════════════════════════════════ -->
+
+<div class="page-section protocol-section" id="dns">
+  <div class="section-header">
+    <span class="section-icon">🌐</span>
+    <div>
+      <div class="section-title dns">DNS — Domain Name System</div>
+      <div class="section-subtitle">RFC 1035 · UDP/TCP 53 · Hierarchical distributed database · Every resolution path covered</div>
+    </div>
+  </div>
+
+  <!-- PRE-DNS -->
+
+  <div class="card dns">
+    <div class="card-title">3.1 — What Triggers DNS Resolution</div>
+    <p class="prose">User opens browser → types <code>https://internal.company.com</code>. Browser needs an IP. Here's the complete resolution chain:</p>
+    <div class="code-block"><span class="cm">/* Browser → getaddrinfo() → glibc → nsswitch.conf */</span>
+
+<span class="cm">// 1. Browser’s own DNS cache (chrome://net-internals/#dns)</span>
+<span class="fn">resolve</span>(“internal.company.com”) <span class="kw">in</span> browser_cache → MISS
+
+<span class="cm">// 2. OS calls getaddrinfo()</span>
+<span class="fn">getaddrinfo</span>(“internal.company.com”, “443”, NULL, &result)
+
+<span class="cm">// 3. glibc reads /etc/nsswitch.conf</span>
+<span class="cm">// hosts: files mdns4_minimal [NOTFOUND=return] dns</span>
+
+<span class="cm">// 4. Check /etc/hosts first</span>
+<span class="fn">grep</span> “internal.company.com” /etc/hosts → NO MATCH
+
+<span class="cm">// 5. mDNS probe (if Avahi running) — .local domains only → skip
+
+// 6. systemd-resolved (stub resolver at 127.0.0.53)</span>
+<span class="fn">UDP query</span> → 127.0.0.53:53 → systemd-resolved → checks own cache
+<span class="cm">// MISS → forwards to upstream resolver from /etc/resolv.conf</span>
+
+<span class="cm">// 7. Actual DNS query to configured resolver (8.8.8.8 from DHCP)</span></div>
+<p class="prose">
+<strong>Resolution order matters:</strong> <code>/etc/hosts</code> always wins — you can override any domain locally.
+This is why ad-blockers add entries to <code>/etc/hosts</code> (pointing ad domains to <code>0.0.0.0</code>).
+</p>
+
+  </div>
+
+  <!-- DNS HIERARCHY -->
+
+  <div class="card dns">
+    <div class="card-title">3.2 — DNS Hierarchy: The Tree Structure</div>
+    <div class="dns-tree">
+<span class="root">. (root)</span>                     <span class="note">← 13 root server sets (a–m.root-servers.net). Anycast → 1000+ physical servers globally.</span>
+<span class="note">│</span>                            <span class="note">    IPs hardcoded in resolver software (root.hints file). Starting point for all iteration.</span>
+<span class="tld">├── .com</span>                    <span class="note">← Verisign operates .com/.net TLD servers (a.gtld-servers.net through m.gtld-servers.net)</span>
+<span class="tld">├── .org  .net  .io  .in</span>    <span class="note">← TLDs know NS records for second-level domains (e.g. "company.com → ns1.company.com")</span>
+<span class="note">│    │</span>
+<span class="sld">│    └── company.com</span>         <span class="note">← Authoritative NS (company's own DNS or Route53/Cloudflare). Holds all records.</span>
+<span class="note">│         │</span>
+<span class="sub">│         └── internal.company.com</span>  <span class="note">← A record: 10.0.1.100, TTL=3600</span>
+<span class="note">│</span>
+<span class="tld">└── .in  .uk  .de</span>            <span class="note">← ccTLDs. Country-code TLDs. NIXI manages .in, Nominet manages .uk.</span></div>
+    <p class="prose">
+      <strong>FQDN notation:</strong> <code>internal.company.com.</code> — the trailing dot represents the root. 
+      Every FQDN technically ends with root. Browsers add it implicitly.
+    </p>
+  </div>
+
+  <!-- DNS QUERY PACKET -->
+
+  <div class="step dns" onclick="toggle(this)">
+    <div class="step-header">
+      <span class="step-num">1</span>
+      <div>
+        <div class="step-label">DNS Query Packet — Full Anatomy (Every Header Field)</div>
+        <div class="step-desc">UDP · Port 53 · 12-byte header · Label-encoded QNAME · EDNS0</div>
+      </div>
+      <span class="step-arrow">▼</span>
+    </div>
+    <div class="step-body">
+      <p class="prose">This is the packet the client sends to its recursive resolver (8.8.8.8):</p>
+      <table class="pkt-table">
+        <thead><tr><th>Field / Layer</th><th>Value</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td colspan="3" style="background:rgba(245,158,11,0.08);color:var(--dhcp);font-weight:700;font-size:10px;padding:5px 10px;">── ETHERNET (14 bytes) ──</td></tr>
+          <tr><td>Eth Dst MAC</td><td>BB:BB:BB:BB:BB:BB</td><td>Gateway MAC (from ARP cache) — NOT 8.8.8.8's MAC. 8.8.8.8 is off-subnet. L2 always goes to next hop.</td></tr>
+          <tr><td>Eth Src MAC</td><td>AA:BB:CC:DD:EE:FF</td><td>Client's MAC</td></tr>
+          <tr><td>EtherType</td><td>0x0800</td><td>IPv4</td></tr>
+          <tr><td colspan="3" style="background:rgba(99,102,241,0.08);color:var(--dns);font-weight:700;font-size:10px;padding:5px 10px;">── IP HEADER (20 bytes) ──</td></tr>
+          <tr><td>Src IP</td><td>10.0.1.50</td><td>Client's IP (now assigned via DHCP)</td></tr>
+          <tr><td>Dst IP</td><td>8.8.8.8</td><td>Configured DNS resolver (from DHCP Option 6)</td></tr>
+          <tr><td>TTL</td><td>64</td><td>Decremented at each router hop. Prevents routing loops.</td></tr>
+          <tr><td>Protocol</td><td>17 = UDP</td><td>DNS uses UDP for small queries. Falls back to TCP for large responses.</td></tr>
+          <tr><td colspan="3" style="background:rgba(16,185,129,0.08);color:var(--arp);font-weight:700;font-size:10px;padding:5px 10px;">── UDP HEADER (8 bytes) ──</td></tr>
+          <tr><td>Src Port</td><td>random high (e.g. 54321)</td><td>Ephemeral port. Response comes back to this port. <span class="inline-warn">⚠ Security: randomized source port is a Kaminsky attack defense</span></td></tr>
+          <tr><td>Dst Port</td><td>53</td><td>DNS server standard port</td></tr>
+          <tr><td colspan="3" style="background:rgba(99,102,241,0.15);color:var(--dns);font-weight:700;font-size:10px;padding:5px 10px;">── DNS MESSAGE HEADER (12 bytes) — RFC 1035 §4.1.1 ──</td></tr>
+          <tr class="row-dns"><td>ID (2 bytes)</td><td>0xA1B2 (random)</td><td>Transaction ID. Response must echo same ID. Client uses this to match replies to requests. <span class="inline-warn">⚠ 16-bit space = 65536 possibilities. Kaminsky attack exploits this.</span> Offset: 0.</td></tr>
+          <tr class="row-dns"><td>QR (1 bit)</td><td>0 = Query</td><td>0 = this is a question. 1 = this is an answer. Offset: 2, bit 15.</td></tr>
+          <tr><td>OPCODE (4 bits)</td><td>0 = QUERY</td><td>Standard query. 1=IQUERY(obsolete), 2=STATUS, 4=NOTIFY, 5=UPDATE(RFC 2136).</td></tr>
+          <tr><td>AA (1 bit)</td><td>0</td><td>Authoritative Answer. Set by authoritative server in response. 0 in queries and non-authoritative responses.</td></tr>
+          <tr><td>TC (1 bit)</td><td>0</td><td>Truncated. Set if message exceeds UDP limit. Client should retry over TCP. This is how DNS falls back to TCP.</td></tr>
+          <tr class="row-dns"><td>RD (1 bit)</td><td>1</td><td>Recursion Desired. "Please recurse for me." Recursive resolver will chase referrals. If 0, server returns best answer it has (may be referral only).</td></tr>
+          <tr><td>RA (1 bit)</td><td>0 (in query)</td><td>Recursion Available. Set by server in response to say "I support recursive queries".</td></tr>
+          <tr><td>Z (3 bits)</td><td>0</td><td>Reserved (must be zero in basic DNS). DNSSEC uses DO flag in EDNS0 OPT record instead.</td></tr>
+          <tr><td>RCODE (4 bits)</td><td>0</td><td>Response code. 0=NOERROR, 1=FORMERR, 2=SERVFAIL, 3=NXDOMAIN, 4=NOTIMP, 5=REFUSED. Zero in queries.</td></tr>
+          <tr><td>QDCOUNT</td><td>0x0001</td><td>Number of questions (usually 1). Offset: 4.</td></tr>
+          <tr><td>ANCOUNT</td><td>0x0000</td><td>Answers (0 in query). Offset: 6.</td></tr>
+          <tr><td>NSCOUNT</td><td>0x0000</td><td>Authority records (0 in query). Offset: 8.</td></tr>
+          <tr><td>ARCOUNT</td><td>0x0001 (with EDNS0)</td><td>Additional records. 0 normally, 1 if OPT pseudo-record (EDNS0) is appended. Offset: 10.</td></tr>
+          <tr><td colspan="3" style="background:rgba(99,102,241,0.08);color:var(--dns);font-weight:700;font-size:10px;padding:5px 10px;">── QUESTION SECTION ──</td></tr>
+          <tr class="row-dns"><td>QNAME</td><td>\x08internal\x07company\x03com\x00</td><td>Label-encoded domain. Each label: 1 byte length + ASCII bytes. Root = \x00 (empty label). "internal"=8 chars → \x08 + "internal". "company"=7 → \x07 + "company". "com"=3 → \x03 + "com". Ends with \x00.</td></tr>
+          <tr class="row-dns"><td>QTYPE (2 bytes)</td><td>0x0001 = A</td><td>Record type requested. A=1(IPv4), AAAA=28(IPv6), NS=2, CNAME=5, MX=15, TXT=16, SOA=6, PTR=12. Browsers often send BOTH A and AAAA in parallel (Happy Eyeballs, RFC 8305).</td></tr>
+          <tr><td>QCLASS (2 bytes)</td><td>0x0001 = IN</td><td>Internet class. Historical legacy from DNS supporting other networks (CH=chaos, HS=hesiod). IN is always used now.</td></tr>
+          <tr><td colspan="3" style="background:rgba(14,165,233,0.08);color:var(--info);font-weight:700;font-size:10px;padding:5px 10px;">── EDNS0 OPT PSEUDO-RECORD (RFC 6891) — if present ──</td></tr>
+          <tr><td>Name</td><td>0x00</td><td>Root (empty name — this is a pseudo-record, not a real RR)</td></tr>
+          <tr><td>Type</td><td>41 = OPT</td><td>Identifies this as EDNS0 extension</td></tr>
+          <tr><td>UDP Payload Size</td><td>4096 or 1232</td><td>Replaces CLASS field. Tells server the max UDP response size client can handle. Without EDNS0, limit is 512 bytes — tiny for large DNSSEC responses.</td></tr>
+          <tr><td>DO bit</td><td>0 or 1</td><td>DNSSEC OK. Client is willing to receive and process DNSSEC records (RRSIG etc). If 0, server omits DNSSEC records even if present.</td></tr>
+        </tbody>
+      </table>
+      <div class="hex-block">
+<span class="h-comment">;; DNS Query — hex snapshot (UDP payload only)</span>
+<span class="h-offset">0000</span>  <span class="h-dns">a1 b2</span>  <span class="h-comment">; Transaction ID: 0xA1B2</span>
+<span class="h-offset">0002</span>  <span class="h-dns">01 00</span>  <span class="h-comment">; Flags: QR=0,OPCODE=0,AA=0,TC=0,RD=1,RA=0,Z=0,RCODE=0</span>
+<span class="h-offset">0004</span>  <span class="h-dns">00 01</span>  <span class="h-comment">; QDCOUNT: 1 question</span>
+<span class="h-offset">0006</span>  <span class="h-dns">00 00</span>  <span class="h-comment">; ANCOUNT: 0 answers</span>
+<span class="h-offset">0008</span>  <span class="h-dns">00 00</span>  <span class="h-comment">; NSCOUNT: 0</span>
+<span class="h-offset">000a</span>  <span class="h-dns">00 01</span>  <span class="h-comment">; ARCOUNT: 1 (EDNS0 OPT)</span>
+<span class="h-comment">;; Question Section:</span>
+<span class="h-offset">000c</span>  <span class="h-dns">08</span> 69 6e 74 65 72 6e 61 6c  <span class="h-comment">; \x08 + "internal" (8 chars)</span>
+<span class="h-offset">0015</span>  <span class="h-dns">07</span> 63 6f 6d 70 61 6e 79     <span class="h-comment">; \x07 + "company" (7 chars)</span>
+<span class="h-offset">001d</span>  <span class="h-dns">03</span> 63 6f 6d                 <span class="h-comment">; \x03 + "com"</span>
+<span class="h-offset">0021</span>  <span class="h-dns">00</span>                          <span class="h-comment">; \x00 = root label (end of QNAME)</span>
+<span class="h-offset">0022</span>  <span class="h-dns">00 01</span>                       <span class="h-comment">; QTYPE: A (IPv4)</span>
+<span class="h-offset">0024</span>  <span class="h-dns">00 01</span>                       <span class="h-comment">; QCLASS: IN (Internet)</span>
+<span class="h-comment">;; EDNS0 OPT:</span>
+<span class="h-offset">0026</span>  <span class="h-dns">00</span>            <span class="h-comment">; Name: root</span>
+<span class="h-offset">0027</span>  <span class="h-dns">00 29</span>         <span class="h-comment">; Type: OPT (41)</span>
+<span class="h-offset">0029</span>  <span class="h-dns">10 00</span>         <span class="h-comment">; UDP payload size: 4096 bytes</span>
+<span class="h-offset">002b</span>  <span class="h-dns">00 00 00 00</span>  <span class="h-comment">; Extended RCODE + Flags (DO bit = 0)</span>
+<span class="h-offset">002f</span>  <span class="h-dns">00 00</span>         <span class="h-comment">; RDATA length: 0 (no options)</span></div>
+      <p class="prose">
+        <strong>Why UDP?</strong> DNS queries and responses are usually small (&lt;512 bytes for basic A records). 
+        UDP is connectionless — no handshake overhead, faster for request-response. 
+        <strong>Falls back to TCP when:</strong> response exceeds negotiated UDP limit (TC flag set = Truncated), 
+        zone transfers (AXFR), some DNSSEC responses with many signatures. TCP port 53 is also always kept open for this.
+      </p>
+    </div>
+  </div>
+
+  <!-- RECURSIVE RESOLUTION -->
+
+  <div class="step dns" onclick="toggle(this)">
+    <div class="step-header">
+      <span class="step-num">2</span>
+      <div>
+        <div class="step-label">Recursive Resolution — Root → TLD → Authoritative</div>
+        <div class="step-desc">Full iterative walk · Glue records · Negative caching · Cache at each step</div>
+      </div>
+      <span class="step-arrow">▼</span>
+    </div>
+    <div class="step-body">
+      <p class="prose">
+        The recursive resolver (8.8.8.8) has no cached answer for <code>internal.company.com</code>. 
+        It performs a full iterative resolution on the client's behalf:
+      </p>
+      <div class="seq-diagram">
+        <div class="seq-row"><span class="seq-from" style="width:160px">Resolver(8.8.8.8)</span><span class="seq-arrow">→</span><span class="seq-to" style="width:160px">Root Server (a.root-servers.net)</span><span class="seq-label dns">Query: "internal.company.com A?" QR=0, RD=0</span></div>
+        <div class="seq-row"><span class="seq-from" style="width:160px">Root Server</span><span class="seq-arrow">→</span><span class="seq-to" style="width:160px">Resolver</span><span class="seq-label dns">Referral: NS records for .com TLD (a.gtld-servers.net … m.gtld-servers.net). AA=0. Authority section contains NS records; Additional contains glue A records for those NS servers.</span></div>
+        <div class="seq-divider"></div>
+        <div class="seq-row"><span class="seq-from" style="width:160px">Resolver</span><span class="seq-arrow">→</span><span class="seq-to" style="width:160px">TLD Server (a.gtld-servers.net)</span><span class="seq-label dns">Query: "internal.company.com A?" (knows .com TLD now)</span></div>
+        <div class="seq-row"><span class="seq-from" style="width:160px">TLD Server</span><span class="seq-arrow">→</span><span class="seq-to" style="width:160px">Resolver</span><span class="seq-label dns">Referral: NS records for company.com (ns1.company.com, ns2.company.com). AA=0. Glue A records for ns1.company.com in Additional.</span></div>
+        <div class="seq-divider"></div>
+        <div class="seq-row"><span class="seq-from" style="width:160px">Resolver</span><span class="seq-arrow">→</span><span class="seq-to" style="width:160px">Auth NS (ns1.company.com)</span><span class="seq-label dns">Query: "internal.company.com A?"</span></div>
+        <div class="seq-row"><span class="seq-from" style="width:160px">Auth NS</span><span class="seq-arrow">→</span><span class="seq-to" style="width:160px">Resolver</span><span class="seq-label dns">Answer: A record 10.0.1.100, TTL=3600. AA=1 (Authoritative Answer). QR=1, RCODE=0.</span></div>
+        <div class="seq-divider"></div>
+        <div class="seq-row"><span class="seq-from" style="width:160px">Resolver</span><span class="seq-arrow">→</span><span class="seq-to" style="width:160px">Client (10.0.1.50)</span><span class="seq-label dns">Final answer: 10.0.1.100, TTL=3600. RA=1. QR=1. AA=0 (non-auth — came via recursion).</span></div>
+      </div>
+      <h4>Glue Records — Breaking the Circular Dependency</h4>
+      <p class="prose">
+        If <code>ns1.company.com</code> is the authoritative server for <code>company.com</code>, 
+        how do you resolve <code>ns1.company.com</code> without first knowing <code>company.com</code>? 
+        The TLD server includes the IP address for <code>ns1.company.com</code> in the <strong>Additional section</strong> of its referral response. 
+        These are <strong>glue records</strong> — they exist in the parent zone to break circular dependency. Without them, DNS would deadlock.
+      </p>
+      <h4>Negative Caching <span class="rfc">RFC 2308</span></h4>
+      <p class="prose">
+        If <code>internal.company.com</code> doesn't exist → Auth NS responds with <code>RCODE=3 (NXDOMAIN)</code>. 
+        The resolver caches this negative result for the <strong>SOA minimum TTL</strong> (the minimum of the SOA MINIMUM field and the SOA's own TTL). 
+        Subsequent queries for the same nonexistent domain get instant NXDOMAIN from cache without re-querying upstream.
+      </p>
+      <div class="lab-box">
+        <div class="lab-title">🔬 Trace Full Recursive Resolution</div>
+        <span class="lab-cmd">dig +trace internal.company.com A</span>
+        <span class="lab-cmd">dig +trace +additional internal.company.com  # shows glue records</span>
+        <span class="lab-cmd">dig @8.8.8.8 internal.company.com A +short</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- DNS RESPONSE -->
+
+  <div class="step dns" onclick="toggle(this)">
+    <div class="step-header">
+      <span class="step-num">3</span>
+      <div>
+        <div class="step-label">DNS Response Packet — Complete Resource Record Anatomy</div>
+        <div class="step-desc">QR=1 · RA=1 · Answer Section · TTL · RDATA · Multiple A records</div>
+      </div>
+      <span class="step-arrow">▼</span>
+    </div>
+    <div class="step-body">
+      <table class="pkt-table">
+        <thead><tr><th>Field</th><th>Value</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td>ID</td><td>0xA1B2</td><td>Must match query ID. This is how client verifies this response is for its query.</td></tr>
+          <tr class="row-dns"><td>QR</td><td>1 = Response</td><td>This is an answer, not a question. Bit 15 of flags word.</td></tr>
+          <tr><td>AA</td><td>0</td><td>Non-authoritative. Answer came from recursive resolver's cache, not directly from the zone's authoritative server. If client queried the auth NS directly, AA=1.</td></tr>
+          <tr class="row-dns"><td>RA</td><td>1</td><td>Recursion Available — this resolver supports recursive queries. Clients should see this to confirm recurse worked.</td></tr>
+          <tr class="row-dns"><td>RCODE</td><td>0 = NOERROR</td><td>0=success, 3=NXDOMAIN (doesn't exist), 2=SERVFAIL (upstream error), 5=REFUSED.</td></tr>
+          <tr><td>ANCOUNT</td><td>1 (or more)</td><td>Number of answers. Multiple A records = multiple IPs for load balancing (round-robin DNS).</td></tr>
+          <tr><td colspan="3" style="padding:5px 10px;font-size:10px;color:var(--dns);font-weight:700;">── ANSWER SECTION (Resource Record) ──</td></tr>
+          <tr><td>Name</td><td>internal.company.com</td><td>Often a compressed pointer (0xC00C) back to the QNAME in the question section. DNS message compression saves bytes. Pointer = 2 bits set + 14-bit offset to earlier label.</td></tr>
+          <tr class="row-dns"><td>Type</td><td>1 = A</td><td>IPv4 address record</td></tr>
+          <tr><td>Class</td><td>1 = IN</td><td>Internet</td></tr>
+          <tr class="row-dns"><td>TTL</td><td>3600 (4 bytes)</td><td>Seconds to cache. Client stores this answer and does NOT re-query until TTL expires. Long TTL = less DNS load, slower propagation. Short TTL = faster changes, more queries. RFC 1035 allows 0 = never cache.</td></tr>
+          <tr><td>RDLENGTH</td><td>4</td><td>4 bytes of RDATA follow (IPv4 address = 4 bytes)</td></tr>
+          <tr class="row-dns"><td>RDATA</td><td>0x0A 0x00 0x01 0x64</td><td>10.0.1.100 in hex. The IP address. Browser gets this → connects to it.</td></tr>
+        </tbody>
+      </table>
+      <p class="prose">
+        <strong>Multiple A records (Round-Robin DNS):</strong> If <code>ANCOUNT=3</code> and three A records are returned, 
+        the client (or resolver) typically uses the first. Some clients rotate through them for basic load distribution. 
+        This is how CDNs achieve geographic distribution — different resolvers get different IPs based on their location.
+      </p>
+      <p class="prose">
+        <strong>CNAME chasing:</strong> If the answer is a CNAME, the resolver follows it: 
+        <code>internal.company.com → CNAME → alias.company.com → A → 10.0.1.100</code>. 
+        Each step may require an additional DNS lookup. A valid answer chain must end with A/AAAA records.
+      </p>
+    </div>
+  </div>
+
+  <!-- DNS RECORD TYPES -->
+
+  <div class="step dns" onclick="toggle(this)">
+    <div class="step-header">
+      <span class="step-num">4</span>
+      <div>
+        <div class="step-label">DNS Record Types — Complete Reference</div>
+        <div class="step-desc">A · AAAA · CNAME · NS · MX · SOA · PTR · SRV · TXT · CAA</div>
+      </div>
+      <span class="step-arrow">▼</span>
+    </div>
+    <div class="step-body">
+      <table class="pkt-table">
+        <thead><tr><th>Type</th><th>RDATA Format</th><th>Use Case + Security Notes</th></tr></thead>
+        <tbody>
+          <tr class="row-dns"><td>A (1)</td><td>4 bytes IPv4</td><td>Hostname → IPv4. Primary resolution target. Multiple A records → round-robin.</td></tr>
+          <tr class="row-dns"><td>AAAA (28)</td><td>16 bytes IPv6</td><td>Hostname → IPv6. Browsers try AAAA first (Happy Eyeballs). 4× the size in RDATA.</td></tr>
+          <tr><td>CNAME (5)</td><td>domain name (encoded)</td><td>Alias → canonical name. Cannot coexist with other records at same name. CDN use case: point to CDN's domain which resolves differently by geography. No CNAME at zone apex (RFC 1034).</td></tr>
+          <tr><td>NS (2)</td><td>nameserver hostname</td><td>Delegation records — who is authoritative for a zone. Present in parent zone (referrals) and child zone itself. Multiple NS = redundancy.</td></tr>
+          <tr><td>MX (15)</td><td>2-byte priority + domain</td><td>Mail exchange. Lower priority number = higher preference. "10 mail.company.com 20 backup.company.com" → try 10 first. Missing MX → fallback to A record (RFC 5321).</td></tr>
+          <tr class="row-dns"><td>SOA (6)</td><td>MNAME RNAME Serial Refresh Retry Expire Minimum</td><td>Start of Authority. One per zone. MNAME=primary NS, RNAME=admin email (@ → .), Serial=version (YYYYMMDDnn), Refresh=seconds until secondary re-checks, Retry=if refresh fails, Expire=secondary gives up, Minimum=negative TTL.</td></tr>
+          <tr><td>PTR (12)</td><td>domain name</td><td>Reverse DNS. IP → hostname. Stored under in-addr.arpa (IPv4) or ip6.arpa (IPv6). "10.0.1.50" → query "50.1.0.10.in-addr.arpa". Used by mail servers (FCrDNS check) and logging.</td></tr>
+          <tr><td>SRV (33)</td><td>Priority Weight Port Target</td><td>Service location. "_http._tcp.company.com SRV 10 20 80 web.company.com". Used by SIP, XMPP, Kubernetes service discovery.</td></tr>
+          <tr><td>TXT (16)</td><td>arbitrary strings</td><td>SPF: "v=spf1 include:google.com ~all". DKIM: public key for email signing. DMARC. Domain verification (Google, GitHub). Attackers use TXT for DNS tunneling (high entropy, large volume = detection signal).</td></tr>
+          <tr><td>CAA (257)</td><td>flags tag value</td><td>Certificate Authority Authorization. "0 issue 'letsencrypt.org'" — only Let's Encrypt may issue certs for this domain. Prevents rogue CA issuance. CAs must check before issuing.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- DNSSEC -->
+
+  <div class="step dns" onclick="toggle(this)">
+    <div class="step-header">
+      <span class="step-num">5</span>
+      <div>
+        <div class="step-label">DNSSEC — Chain of Trust</div>
+        <div class="step-desc">RFC 4033–4035 · DNSKEY · RRSIG · DS · NSEC3 · ZSK/KSK distinction</div>
+      </div>
+      <span class="step-arrow">▼</span>
+    </div>
+    <div class="step-body">
+      <p class="prose">
+        The problem: DNS responses are completely unauthenticated by default. Any on-path attacker can inject fake DNS responses. 
+        DNSSEC adds digital signatures to DNS records, creating a chain of trust from the root down to individual records.
+      </p>
+      <table class="pkt-table">
+        <thead><tr><th>Record Type</th><th>Contents</th><th>Role in Chain</th></tr></thead>
+        <tbody>
+          <tr class="row-dns"><td>DNSKEY</td><td>Public key</td><td>Zone's public key. Used to verify RRSIG signatures. Two subtypes: ZSK (Zone Signing Key) for records, KSK (Key Signing Key) for signing DNSKEY set itself.</td></tr>
+          <tr class="row-dns"><td>RRSIG</td><td>Signature over RRset</td><td>Digital signature (RSA or ECDSA) over a specific set of records. Resolver verifies using DNSKEY. Proves record wasn't tampered with.</td></tr>
+          <tr class="row-dns"><td>DS</td><td>Hash of child DNSKEY</td><td>Delegation Signer. Stored in PARENT zone. Links parent's trust to child's DNSKEY. Chain: root trust anchor → root DS → .com DNSKEY → company.com DS → company.com DNSKEY → RRSIG over A record.</td></tr>
+          <tr class="row-dns"><td>NSEC/NSEC3</td><td>Next secure record</td><td>Authenticated denial of existence. NSEC: "there are no records between A and C" (proves NXDOMAIN). NSEC3: hashed version to prevent zone enumeration (walk attack).</td></tr>
+        </tbody>
+      </table>
+      <p class="prose">
+        <strong>Validation walk:</strong> Resolver checks RRSIG signature using DNSKEY. Trusts DNSKEY because DS in parent zone (signed by parent's DNSKEY). 
+        Trusts parent because of parent's DS in grandparent. Chain goes all the way to the <strong>root trust anchor</strong> — a self-signed DNSKEY 
+        hardcoded into resolver software (root KSK). This is the single point of trust.
+      </p>
+      <p class="prose">
+        <strong>What DNSSEC does NOT provide:</strong> Confidentiality. DNS queries and responses are still completely plaintext. 
+        An observer sees every domain you query. DNSSEC only provides <em>integrity</em> and <em>authenticity</em>. 
+        DoH/DoT provides confidentiality.
+      </p>
+      <p class="prose">
+        <strong>Why adoption is incomplete:</strong> Zone signing is operationally complex (key rollovers, timing, multiple registrar steps). 
+        NSEC enables zone walking (enumeration of all records). Larger response sizes cause UDP truncation. 
+        Many registrars don't support DS record submission. Many ISP resolvers don't validate.
+      </p>
+      <div class="lab-box">
+        <div class="lab-title">🔬 Verify DNSSEC Chain</div>
+        <span class="lab-cmd">dig +dnssec internal.company.com A</span>
+        <span class="lab-cmd">dig DNSKEY company.com</span>
+        <span class="lab-cmd">dig DS company.com @a.gtld-servers.net  # DS in parent</span>
+        <span class="lab-cmd">dnssec-verify -z company.com  # full chain check</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- DoH/DoT -->
+
+  <div class="step dns" onclick="toggle(this)">
+    <div class="step-header">
+      <span class="step-num">6</span>
+      <div>
+        <div class="step-label">DNS over TLS (DoT) · DNS over HTTPS (DoH) · DNS over QUIC (DoQ)</div>
+        <div class="step-desc">RFC 7858 (DoT) · RFC 8484 (DoH) · Privacy vs enterprise visibility</div>
+      </div>
+      <span class="step-arrow">▼</span>
+    </div>
+    <div class="step-body">
+      <div class="grid-2">
+        <div class="card dns">
+          <div class="card-title">DoT — DNS over TLS <span class="rfc">RFC 7858</span></div>
+          <p class="prose" style="font-size:12px;">TCP port <strong>853</strong>. Standard DNS wire format, wrapped in TLS 1.3. 
+          Network admin can block port 853 to disable DoT. 
+          Client authenticates server via certificate (pinning or PKIX). 
+          ISP and attacker cannot see query contents — only sees "TLS to 8.8.8.8:853".</p>
+        </div>
+        <div class="card dns">
+          <div class="card-title">DoH — DNS over HTTPS <span class="rfc">RFC 8484</span></div>
+          <p class="prose" style="font-size:12px;">HTTPS <strong>port 443</strong>. DNS queries sent as HTTP POST or GET to <code>/dns-query</code> endpoint. 
+          Wire format: application/dns-message (binary). Indistinguishable from regular HTTPS traffic — cannot be blocked without breaking all HTTPS. 
+          Enterprises hate this (breaks DNS visibility). Browsers (Chrome, Firefox) enable DoH by default.</p>
+        </div>
+      </div>
+      <p class="prose">
+        <strong>DoQ (RFC 9250):</strong> DNS over QUIC (UDP-based, TLS 1.3). Fastest — single round-trip for connection + query (0-RTT possible). 
+        Port 853 UDP. Emerging standard, not yet widely deployed.
+      </p>
+      <p class="prose">
+        <strong>Centralization concern:</strong> DoH concentrates DNS queries at a few resolvers (Cloudflare 1.1.1.1, Google 8.8.8.8). 
+        Instead of ISP seeing all your queries, now Cloudflare/Google does. Privacy from ISP ≠ privacy from resolver. 
+        DNS over TLS to your own resolver at home resolves this.
+      </p>
+      <p class="prose">
+        <strong>Enterprise impact:</strong> Corporate proxy/DLP/threat detection relies on inspecting DNS. 
+        DoH over port 443 makes this impossible without endpoint agents or breaking TLS inspection. 
+        Enterprise MDM/GPO pushes DoH off to corporate resolvers instead.
+      </p>
+    </div>
+  </div>
+
+  <!-- DNS SECURITY -->
+
+  <h3>DNS Security Analysis</h3>
+  <div class="step attack" onclick="toggle(this)">
+    <div class="step-header">
+      <span class="step-num">⚔</span>
+      <div>
+        <div class="step-label">Kaminsky Attack · DNS Tunneling · Cache Poisoning · Rebinding</div>
+        <div class="step-desc">The most sophisticated attacks against DNS infrastructure</div>
+      </div>
+      <span class="step-arrow">▼</span>
+    </div>
+    <div class="step-body">
+      <div class="attack-box">
+        <div class="attack-title">⚔ Kaminsky Attack (2008) — The Most Critical DNS Vulnerability</div>
+        <p class="prose" style="font-size:12px;">
+          Discovered by Dan Kaminsky. Allowed injecting fake DNS records into a recursive resolver's cache, 
+          redirecting <em>entire domains</em> to attacker-controlled servers.
+        </p>
+        <p class="prose" style="font-size:12px;">
+          <strong>The flaw:</strong> DNS transaction IDs are only 16 bits (65,536 possibilities). 
+          If an attacker sends a flood of spoofed DNS responses with guessed transaction IDs to a recursive resolver, 
+          statistically one will match before the real answer arrives. <strong>Birthday attack: ~300 guesses needed for 50% probability.</strong>
+        </p>
+        <p class="prose" style="font-size:12px;">
+          <strong>Kaminsky's amplification:</strong> Instead of querying a cached domain (where the resolver already has the answer), 
+          attacker queries random nonexistent subdomains: <code>aaa1234.company.com, bbb5678.company.com...</code>. 
+          Each unique subdomain forces the resolver to go to the authoritative NS. While it's waiting for the real response, 
+          attacker floods it with spoofed responses for <code>company.com</code> (the parent zone). 
+          If one hits → attacker poisons the entire company.com zone in cache.
+        </p>
+        <p class="prose" style="font-size:12px;">
+          <strong>Patch:</strong> Source Port Randomization (up to 65,535 × 65,536 = 4 billion combinations). Now attacker must guess both port and ID. 
+          DNSSEC validation eliminates this attack entirely.
+        </p>
+      </div>
+      <div class="attack-box" style="margin-top:8px;">
+        <div class="attack-title">⚔ DNS Tunneling — Data Exfiltration Through DNS</div>
+        <p class="prose" style="font-size:12px;">
+          DNS queries are often allowed through firewalls even when everything else is blocked. Attackers encode data in DNS queries:
+          <code>base64(data).attacker.com A?</code>. The "subdomains" carry exfiltrated data to attacker's authoritative NS.
+          Responses carry commands back.
+        </p>
+        <p class="prose" style="font-size:12px;">
+          <strong>Detection signals:</strong> High query volume from single host; unusually long QNAME labels (&gt;30 chars); 
+          high entropy in subdomain labels (looks random, not human-readable); large TXT responses; queries to rarely-seen TLDs; 
+          regular timing intervals (C2 beaconing).
+        </p>
+        <div class="lab-box" style="margin:8px 0;">
+          <div class="lab-title">🔬 Detection</div>
+          <span class="lab-cmd">tshark -r cap.pcap -Y "dns" -T fields -e dns.qry.name | awk '{print length, $0}' | sort -rn | head</span>
+        </div>
+      </div>
+      <div class="attack-box" style="margin-top:8px;">
+        <div class="attack-title">⚔ DNS Rebinding Attack — Bypassing Same-Origin Policy</div>
+        <p class="prose" style="font-size:12px;">
+          Attacker registers <code>evil.attacker.com</code> with very short TTL (1 second). 
+          Victim's browser visits the page (DNS → attacker's real server IP). 
+          After TTL expires, attacker changes DNS to point to an internal IP (e.g. 192.168.1.1 — victim's router).
+          Browser now makes requests to the "same origin" (evil.attacker.com) which now resolves to the router.
+          Same-origin policy is bypassed. Attacker can interact with internal services.
+        </p>
+      </div>
+      <div class="defense-box" style="margin-top:8px;">
+        <div class="defense-title">🛡 DNS Defenses</div>
+        <p class="prose" style="font-size:12px;">
+          <strong>DNSSEC:</strong> Cryptographic validation eliminates cache poisoning and Kaminsky.<br>
+          <strong>DNS Response Rate Limiting (RRL):</strong> Limits identical responses per second to prevent amplification (DDoS using DNS).<br>
+          <strong>Response Policy Zones (RPZ):</strong> Firewall for DNS. Block/redirect queries matching threat intel feeds.<br>
+          <strong>DoH/DoT:</strong> Prevents on-path spoofing for stub→recursive leg.<br>
+          <strong>Monitoring:</strong> Log all DNS queries at resolvers. Alert on tunneling signals, typosquatting, newly-registered domains.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <div class="wireshark-box">
+    <div class="wireshark-title">🦈 Complete DNS Filter Reference</div>
+    <span class="wireshark-filter">dns</span><br>
+    <span class="wireshark-filter">dns.qr == 0</span> <span class="wireshark-note">— queries only</span><br>
+    <span class="wireshark-filter">dns.qr == 1</span> <span class="wireshark-note">— responses only</span><br>
+    <span class="wireshark-filter">dns.flags.rcode == 3</span> <span class="wireshark-note">— NXDOMAIN responses</span><br>
+    <span class="wireshark-filter">dns.qry.type == 1</span> <span class="wireshark-note">— A record queries</span><br>
+    <span class="wireshark-filter">dns.qry.name contains "company.com"</span> <span class="wireshark-note">— specific domain</span><br>
+    <span class="wireshark-filter">dns.flags.response == 1 && dns.a</span> <span class="wireshark-note">— responses with A records</span><br>
+    <span class="wireshark-filter">dns && frame.len > 512</span> <span class="wireshark-note">— possible tunneling (large DNS)</span>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════
+     INTERPLAY SECTION
+═════════════════════════════════════════ -->
+
+<div class="page-section protocol-section" id="interplay">
+  <div class="section-header">
+    <span class="section-icon">🔗</span>
+    <div>
+      <div class="section-title" style="color:var(--text)">Protocol Interplay — The Complete Boot Sequence</div>
+      <div class="section-subtitle">DHCP → ARP → DNS → TCP — Every dependency mapped</div>
+    </div>
+  </div>
+
+  <div class="seq-diagram">
+    <div class="seq-row"><span class="seq-from">NIC</span><span class="seq-arrow">──────────────────</span><span class="seq-to" style="width:220px;">Event: Link UP (IFF_RUNNING)</span><span class="seq-label">Kernel fires RTM_NEWLINK. NetworkManager detects link. Starts DHCP client.</span></div>
+    <div class="seq-divider"></div>
+    <div class="seq-row"><span class="seq-from" style="color:var(--dhcp)">DHCPDISCOVER</span><span class="seq-arrow">→ broadcast →</span><span class="seq-to">DHCP Server</span><span class="seq-label dhcp">0.0.0.0 → 255.255.255.255 · xid=0x3A4F21BC</span></div>
+    <div class="seq-row"><span class="seq-from" style="color:var(--dhcp)">DHCPOFFER</span><span class="seq-arrow">← broadcast ←</span><span class="seq-to">DHCP Server</span><span class="seq-label dhcp">yiaddr=10.0.1.50 · lease=86400 · DNS=8.8.8.8 · GW=10.0.1.1</span></div>
+    <div class="seq-row"><span class="seq-from" style="color:var(--dhcp)">DHCPREQUEST</span><span class="seq-arrow">→ broadcast →</span><span class="seq-to">DHCP Server</span><span class="seq-label dhcp">Option54=10.0.1.1 (chosen) · Option50=10.0.1.50</span></div>
+    <div class="seq-row"><span class="seq-from" style="color:var(--dhcp)">DHCPACK</span><span class="seq-arrow">← unicast ←</span><span class="seq-to">DHCP Server</span><span class="seq-label dhcp">Confirmed · Interface configured · /etc/resolv.conf updated</span></div>
+    <div class="seq-divider"></div>
+    <div class="seq-row"><span class="seq-from" style="color:var(--arp)">ARP Probe</span><span class="seq-arrow">→ broadcast →</span><span class="seq-to">ALL devices</span><span class="seq-label arp">SPA=0.0.0.0 TPA=10.0.1.50 · conflict check · wait 1s</span></div>
+    <div class="seq-row"><span class="seq-from" style="color:var(--arp)">ARP Announce</span><span class="seq-arrow">→ broadcast →</span><span class="seq-to">ALL devices</span><span class="seq-label arp">Gratuitous ARP · SPA=TPA=10.0.1.50 · update switch CAM table</span></div>
+    <div class="seq-divider"></div>
+    <div class="seq-row"><span class="seq-from">Browser</span><span class="seq-arrow">──────────</span><span class="seq-to" style="width:220px;">User types URL</span><span class="seq-label">getaddrinfo("internal.company.com") → check hosts/cache → miss → DNS needed</span></div>
+    <div class="seq-row"><span class="seq-from">Kernel</span><span class="seq-arrow">──────────</span><span class="seq-to" style="width:220px;">Routing decision</span><span class="seq-label">DNS server 8.8.8.8 is off-subnet → needs gateway MAC → ARP</span></div>
+    <div class="seq-divider"></div>
+    <div class="seq-row"><span class="seq-from" style="color:var(--arp)">ARP Request</span><span class="seq-arrow">→ broadcast →</span><span class="seq-to">ALL devices</span><span class="seq-label arp">"Who has 10.0.1.1?" · TPA=10.0.1.1</span></div>
+    <div class="seq-row"><span class="seq-from" style="color:var(--arp)">ARP Reply</span><span class="seq-arrow">← unicast ←</span><span class="seq-to">Gateway (10.0.1.1)</span><span class="seq-label arp">SHA=BB:BB:BB → cache updated → NUD_REACHABLE</span></div>
+    <div class="seq-divider"></div>
+    <div class="seq-row"><span class="seq-from" style="color:var(--dns)">DNS Query</span><span class="seq-arrow">→ UDP/53 →</span><span class="seq-to">8.8.8.8 (via gateway)</span><span class="seq-label dns">Eth dst=BB:BB:BB (gateway MAC) · IP dst=8.8.8.8 · QNAME=internal.company.com</span></div>
+    <div class="seq-row"><span class="seq-from" style="color:var(--dns)">Recursive Resolve</span><span class="seq-arrow">────────</span><span class="seq-to" style="width:220px;">(root→.com→auth NS)</span><span class="seq-label dns">~100-300ms cold · 3 UDP exchanges inside 8.8.8.8</span></div>
+    <div class="seq-row"><span class="seq-from" style="color:var(--dns)">DNS Response</span><span class="seq-arrow">← UDP/53 ←</span><span class="seq-to">8.8.8.8</span><span class="seq-label dns">A=10.0.1.100 · TTL=3600 · OS caches · returns to browser</span></div>
+    <div class="seq-divider"></div>
+    <div class="seq-row"><span class="seq-from">Browser</span><span class="seq-arrow">→ TCP SYN →</span><span class="seq-to">10.0.1.100:443</span><span class="seq-label">TCP+TLS handshake begins → HTTPS connection established → OUT OF SCOPE</span></div>
+  </div>
+
+  <h3>Dependency Chain — What Breaks If Each Step Fails</h3>
+  <table class="pkt-table">
+    <thead><tr><th>Failed Step</th><th>Immediate Effect</th><th>Cascading Failure</th></tr></thead>
+    <tbody>
+      <tr class="row-atk"><td>DHCP fails (no server)</td><td>No IP assigned. Interface stays at 0.0.0.0.</td><td>No ARP possible (no IP to announce). No DNS query possible (no IP, no DNS server address). Zero connectivity.</td></tr>
+      <tr class="row-atk"><td>DHCP starvation (pool exhausted)</td><td>DHCPOFFER never received. Client retransmits DISCOVER with exponential backoff.</td><td>Same as above. New devices cannot join network.</td></tr>
+      <tr class="row-atk"><td>ARP fails (gateway unreachable)</td><td>No gateway MAC. Packets destined off-subnet are dropped by kernel (no next-hop MAC).</td><td>DNS query never leaves the machine. No resolution. No internet access. Local subnet communication still works.</td></tr>
+      <tr class="row-atk"><td>ARP poisoned (wrong gateway MAC)</td><td>Traffic flows to attacker instead of gateway. Network appears to work.</td><td>MITM: attacker reads/modifies traffic. DNS queries go to attacker. If attacker runs fake DNS: all domain resolutions compromised.</td></tr>
+      <tr class="row-atk"><td>DNS fails (SERVFAIL)</td><td>getaddrinfo() returns EAI_AGAIN. Browser shows "DNS_PROBE_FINISHED_NXDOMAIN".</td><td>Cannot resolve any hostname. Direct IP access still works (e.g. http://10.0.1.100). Routing and ARP are unaffected.</td></tr>
+      <tr class="row-atk"><td>DNS poisoned (wrong IP)</td><td>Browser resolves to attacker's IP. TCP/TLS connects to attacker.</td><td>MITM/phishing. TLS mitigates if cert doesn't match. HSTS prevents downgrade. DNSSEC prevents poisoning.</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ════════════════════════════════════════
+     COMPARISON TABLE
+═════════════════════════════════════════ -->
+
+<div class="page-section protocol-section" id="comparison">
+  <div class="section-header">
+    <span class="section-icon">📊</span>
+    <div>
+      <div class="section-title" style="color:var(--text)">Protocol Comparison Matrix</div>
+      <div class="section-subtitle">DHCP vs ARP vs DNS — Every dimension</div>
+    </div>
+  </div>
+
+  <table class="comp-table">
+    <thead>
+      <tr>
+        <th>Dimension</th>
+        <th>DHCP</th>
+        <th>ARP</th>
+        <th>DNS</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>Governing RFC</td><td>RFC 2131 (DHCPv4)</td><td>RFC 826</td><td>RFC 1035</td></tr>
+      <tr><td>OSI Layer</td><td>L7 (Application) over L4 UDP</td><td>L2.5 — no IP header</td><td>L7 over L4 UDP/TCP</td></tr>
+      <tr><td>Transport</td><td>UDP port 67/68</td><td>EtherType 0x0806, NO L3/L4</td><td>UDP port 53 (TCP fallback)</td></tr>
+      <tr><td>Address scope</td><td>Local subnet (or via relay)</td><td>Local subnet ONLY</td><td>Global internet-wide</td></tr>
+      <tr><td>Authentication</td><td>None (RFC 3118 unadopted)</td><td>None (by design)</td><td>DNSSEC (optional, ~30% adoption)</td></tr>
+      <tr><td>Encryption</td><td>None (plaintext)</td><td>None (plaintext)</td><td>DoH (RFC 8484), DoT (RFC 7858)</td></tr>
+      <tr><td>State</td><td>Stateful (server tracks leases)</td><td>Stateless (cache only, no server state)</td><td>Stateless (cache + TTL)</td></tr>
+      <tr><td>Primary attack</td><td>Starvation (RFC 3118), Rogue server</td><td>Spoofing/poisoning (GARP)</td><td>Cache poisoning (Kaminsky), tunneling</td></tr>
+      <tr><td>Primary defense</td><td>DHCP Snooping, 802.1X</td><td>Dynamic ARP Inspection (DAI)</td><td>DNSSEC, DoH/DoT, RPZ</td></tr>
+      <tr><td>Packet size</td><td>236+ bytes (BOOTP base + options)</td><td>28 bytes (fixed for IPv4/Ethernet)</td><td>12 bytes header + variable</td></tr>
+      <tr><td>Header fixed?</td><td>Fixed 236 bytes + TLV options</td><td>Fixed 28 bytes (for IPv4/Ethernet)</td><td>Fixed 12-byte header + variable sections</td></tr>
+      <tr><td>Broadcast?</td><td>Yes (DISCOVER, REQUEST) — limited broadcast 255.255.255.255</td><td>Yes (REQUEST) — Ethernet FF:FF:FF:FF:FF:FF</td><td>No — unicast to resolver</td></tr>
+      <tr><td>Caching</td><td>Server: lease database. Client: none (lease file)</td><td>Kernel neighbour cache (60s)</td><td>Multi-level (browser, OS, resolver, auth NS)</td></tr>
+      <tr><td>IPv6 replacement</td><td>DHCPv6 (RFC 3315) + SLAAC (RFC 4862)</td><td>NDP — Neighbor Discovery (RFC 4861)</td><td>Same DNS (A→AAAA, same infrastructure)</td></tr>
+      <tr><td>Wireshark filter</td><td>dhcp</td><td>arp</td><td>dns</td></tr>
+      <tr><td>Lab command</td><td>dhclient -v eth0</td><td>arping -I eth0 10.0.1.1</td><td>dig +trace domain.com</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ════════════════════════════════════════
+     OSI LAYER MAPPING
+═════════════════════════════════════════ -->
+
+<div class="page-section">
+  <div class="section-header">
+    <span class="section-icon">🔢</span>
+    <div>
+      <div class="section-title" style="color:var(--text)">OSI Layer Mapping — Every Message</div>
+      <div class="section-subtitle">Where each protocol message sits in the stack</div>
+    </div>
+  </div>
+  <div class="grid-2">
+    <div>
+      <h4>DHCPDISCOVER</h4>
+      <table class="osi-table">
+        <thead><tr><th>Layer</th><th>Protocol/Data</th><th>Key Fields</th></tr></thead>
+        <tbody>
+          <tr><td class="layer-num">7</td><td class="layer-name">DHCP</td><td class="layer-proto">op=1, opt53=1, xid, chaddr</td></tr>
+          <tr><td class="layer-num">4</td><td class="layer-name">UDP</td><td class="layer-proto">68 → 67, cksum optional</td></tr>
+          <tr><td class="layer-num">3</td><td class="layer-name">IPv4</td><td class="layer-proto">0.0.0.0 → 255.255.255.255</td></tr>
+          <tr><td class="layer-num">2</td><td class="layer-name">Ethernet</td><td class="layer-proto">src=client, dst=FF:FF:FF:FF:FF:FF, 0x0800</td></tr>
+          <tr><td class="layer-num">1</td><td class="layer-name">Physical</td><td class="layer-proto">Electrical signal · Preamble + SFD · Manchester/NRZ</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div>
+      <h4>ARP REQUEST</h4>
+      <table class="osi-table">
+        <thead><tr><th>Layer</th><th>Protocol/Data</th><th>Key Fields</th></tr></thead>
+        <tbody>
+          <tr><td class="layer-num">7</td><td class="layer-name">N/A</td><td class="layer-detail">No application layer</td></tr>
+          <tr><td class="layer-num">4</td><td class="layer-name">N/A</td><td class="layer-detail">No transport layer</td></tr>
+          <tr><td class="layer-num">3</td><td class="layer-name">N/A</td><td class="layer-detail">No IP header</td></tr>
+          <tr><td class="layer-num">2.5</td><td class="layer-name" style="color:var(--arp)">ARP</td><td class="layer-proto">OPER=1, SHA, SPA, THA=00:…, TPA</td></tr>
+          <tr><td class="layer-num">2</td><td class="layer-name">Ethernet</td><td class="layer-proto">dst=FF:FF:FF:FF:FF:FF, EtherType=0x0806</td></tr>
+          <tr><td class="layer-num">1</td><td class="layer-name">Physical</td><td class="layer-proto">Electrical signal · Preamble (7×0xAA + 0xAB SFD)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div>
+      <h4>DNS QUERY</h4>
+      <table class="osi-table">
+        <thead><tr><th>Layer</th><th>Protocol/Data</th><th>Key Fields</th></tr></thead>
+        <tbody>
+          <tr><td class="layer-num">7</td><td class="layer-name">DNS</td><td class="layer-proto">ID, QR=0, RD=1, QNAME, QTYPE=A</td></tr>
+          <tr><td class="layer-num">4</td><td class="layer-name">UDP</td><td class="layer-proto">random → 53</td></tr>
+          <tr><td class="layer-num">3</td><td class="layer-name">IPv4</td><td class="layer-proto">10.0.1.50 → 8.8.8.8, TTL=64</td></tr>
+          <tr><td class="layer-num">2</td><td class="layer-name">Ethernet</td><td class="layer-proto">dst=gateway MAC (NOT DNS server MAC)</td></tr>
+          <tr><td class="layer-num">1</td><td class="layer-name">Physical</td><td class="layer-proto">1Gbps NRZ-I · 8b/10b encoding · twisted pair</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div>
+      <h4>DNS RESPONSE</h4>
+      <table class="osi-table">
+        <thead><tr><th>Layer</th><th>Protocol/Data</th><th>Key Fields</th></tr></thead>
+        <tbody>
+          <tr><td class="layer-num">7</td><td class="layer-name">DNS</td><td class="layer-proto">ID echo, QR=1, RA=1, RCODE=0, Answer RR</td></tr>
+          <tr><td class="layer-num">4</td><td class="layer-name">UDP</td><td class="layer-proto">53 → client ephemeral port</td></tr>
+          <tr><td class="layer-num">3</td><td class="layer-name">IPv4</td><td class="layer-proto">8.8.8.8 → 10.0.1.50</td></tr>
+          <tr><td class="layer-num">2</td><td class="layer-name">Ethernet</td><td class="layer-proto">Multiple hops — each router rebuilds L2 frame</td></tr>
+          <tr><td class="layer-num">1</td><td class="layer-name">Physical</td><td class="layer-proto">Traverses multiple physical media (fiber, copper, WiFi)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════
+     ATTACKS SUMMARY
+═════════════════════════════════════════ -->
+
+<div class="page-section protocol-section" id="attacks">
+  <div class="section-header">
+    <span class="section-icon">⚔️</span>
+    <div>
+      <div class="section-title" style="color:var(--attack)">Attack Reference — All Three Protocols</div>
+      <div class="section-subtitle">Attack · Mechanism · Detection · Defense for each</div>
+    </div>
+  </div>
+  <table class="pkt-table">
+    <thead>
+      <tr>
+        <th>Attack</th>
+        <th>Target Protocol</th>
+        <th>Mechanism</th>
+        <th>Detection</th>
+        <th>Defense</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr class="row-atk"><td>DHCP Starvation</td><td>DHCP</td><td>Flood DISCOVER with random spoofed MACs → exhaust IP pool → DoS</td><td>High DISCOVER rate, pool near 100% utilization, arpwatch MAC flap alerts</td><td>DHCP Snooping + Port Security (max 1 MAC/port)</td></tr>
+      <tr class="row-atk"><td>Rogue DHCP Server</td><td>DHCP</td><td>Run attacker's DHCP server, offer malicious gateway/DNS → MITM all clients</td><td>Unexpected DHCPOFFER from non-trusted port, duplicate server alerts</td><td>DHCP Snooping (drop OFFER from untrusted ports), 802.1X</td></tr>
+      <tr class="row-atk"><td>ARP Spoofing / Poisoning</td><td>ARP</td><td>Send unsolicited GARP claiming victim or gateway IP → poison ARP caches → MITM</td><td>arpwatch anomaly, duplicate IP alerts, ARP reply without request, MAC address change</td><td>Dynamic ARP Inspection (DAI), 802.1X, static ARP for critical hosts</td></tr>
+      <tr class="row-atk"><td>DNS Cache Poisoning (Kaminsky)</td><td>DNS</td><td>Flood recursive resolver with spoofed responses while triggering cold cache miss → inject fake record</td><td>High volume of responses to resolver, SERVFAIL spike, anomalous TTL values</td><td>DNSSEC, source port randomization (RFC 5452), 0x20 encoding</td></tr>
+      <tr class="row-atk"><td>DNS Spoofing (on-path)</td><td>DNS</td><td>On same LAN: intercept UDP/53 query, respond faster than real resolver with fake answer</td><td>ARP anomaly (usually combined with ARP poisoning first), DNSSEC validation failure</td><td>DNSSEC, DoH/DoT (encrypted DNS to resolver), ARP defenses</td></tr>
+      <tr class="row-atk"><td>DNS Tunneling</td><td>DNS</td><td>Encode data in QNAME subdomains → exfiltrate through DNS to attacker's auth NS</td><td>High entropy QNAME labels, query length &gt;60 chars, high TXT volume, regular interval queries</td><td>DNS monitoring/analytics, RPZ, DNS firewall, DPI with entropy scoring</td></tr>
+      <tr class="row-atk"><td>DNS Rebinding</td><td>DNS</td><td>TTL=0 → redirect domain to internal IP → bypass SOP → access internal services</td><td>Short TTL resolution changes, unexpected internal IPs for external domains</td><td>Browser-side rebinding defense, DNS filtering rejecting RFC 1918 responses for public domains</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ════════════════════════════════════════
+     KERNEL STRUCTURES & PSEUDOCODE
+═════════════════════════════════════════ -->
+
+<div class="page-section">
+  <div class="section-header">
+    <span class="section-icon">⚙️</span>
+    <div>
+      <div class="section-title" style="color:var(--text)">Kernel Internals & Data Structures</div>
+      <div class="section-subtitle">struct sk_buff · neighbour · DHCP state machine · Resolver pseudocode</div>
+    </div>
+  </div>
+
+  <div class="step dns" onclick="toggle(this)">
+    <div class="step-header">
+      <span class="step-num">K</span>
+      <div>
+        <div class="step-label">Linux Kernel Structures — ARP & Network Stack</div>
+        <div class="step-desc">struct sk_buff · struct neighbour · neigh_table · kernel code paths</div>
+      </div>
+      <span class="step-arrow">▼</span>
+    </div>
+    <div class="step-body">
+      <div class="code-block"><span class="cm">/* linux/skbuff.h — The universal packet container */</span>
+<span class="kw">struct</span> <span class="nm">sk_buff</span> {
+    <span class="kw">struct</span> <span class="nm">sk_buff</span>      *next, *prev;     <span class="cm">/* linked list */</span>
+    <span class="kw">struct</span> <span class="nm">net_device</span>  *dev;             <span class="cm">/* outgoing NIC */</span>
+    unsigned char      *head, *data;     <span class="cm">/* packet start / current layer start */</span>
+    unsigned char      *tail, *end;      <span class="cm">/* end of data / end of allocated buffer */</span>
+    __u32              priority;
+    <span class="kw">struct</span> <span class="nm">sock</span>        *sk;              <span class="cm">/* owning socket (NULL for forwarded pkts) */</span>
+    <span class="cm">/* Each layer pushes its header: skb_push() moves skb->data backward */</span>
+    <span class="cm">/* Each layer pops its header: skb_pull() moves skb->data forward   */</span>
+};
+
+<span class="cm">/* linux/neighbour.h — ARP cache entry */</span>
+<span class="kw">struct</span> <span class="nm">neighbour</span> {
+<span class="kw">struct</span> <span class="nm">neigh_table</span>  *tbl;
+<span class="kw">struct</span> <span class="nm">net_device</span>   *dev;
+unsigned long        updated;        <span class="cm">/* jiffies of last update */</span>
+unsigned long        confirmed;      <span class="cm">/* jiffies of last confirmation */</span>
+__u8                 nud_state;      <span class="cm">/* NUD_REACHABLE | NUD_STALE etc */</span>
+__u8                 type;
+unsigned char        ha[MAX_ADDR_LEN]; <span class="cm">/* hardware (MAC) address */</span>
+<span class="kw">struct</span> <span class="nm">sk_buff_head</span> arp_queue;       <span class="cm">/* packets queued while ARP in-flight */</span>
+<span class="kw">struct</span> <span class="nm">neigh_ops</span>    *ops;            <span class="cm">/* .output(), .connected_output() etc */</span>
+unsigned char        primary_key[];  <span class="cm">/* the IP address (key for lookup) */</span>
+};
+
+<span class="cm">/* Packet TX path: Application → Socket → IP Layer → ARP → Ethernet */</span>
+<span class="fn">ip_output</span>() →
+<span class="fn">ip_finish_output</span>() →
+<span class="fn">ip_finish_output2</span>() →
+<span class="fn">neigh = ip_neigh_for_gw</span>(rt, skb) →
+<span class="kw">if</span> neigh.nud_state == NUD_REACHABLE:
+<span class="fn">neigh->ops->connected_output</span>(skb) <span class="cm">// fast path: use cached MAC</span>
+<span class="kw">else</span>:
+<span class="fn">neigh_resolve_output</span>() →
+<span class="fn">arp_solicit</span>() →           <span class="cm">// send ARP request broadcast</span>
+<span class="fn">skb_queue_tail</span>(&neigh->arp_queue, skb) <span class="cm">// queue original packet</span></div>
+<div class="code-block"><span class="cm">/* Recursive Resolver pseudocode */</span>
+<span class="kw">function</span> <span class="fn">resolve</span>(qname, qtype):
+<span class="cm">// 1. Check cache</span>
+<span class="kw">if</span> entry = cache.<span class="fn">get</span>(qname, qtype) <span class="kw">and</span> entry.ttl > 0:
+<span class="kw">return</span> entry.records
+
+```
+<span class="cm">// 2. Iterative resolution starting from closest known ancestor</span>
+ns_ip = <span class="fn">find_best_ns</span>(qname)  <span class="cm">// may be root, .com TLD, or parent zone</span>
+
+<span class="kw">while</span> True:
+    response = <span class="fn">udp_query</span>(ns_ip, qname, qtype)
+
+    <span class="kw">if</span> response.rcode == NXDOMAIN:
+        cache.<span class="fn">store_negative</span>(qname, soa_minimum_ttl)
+        <span class="kw">raise</span> NXDOMAINError
+
+    <span class="kw">if</span> response.answer_count > 0:
+        <span class="cm">// Got final answer</span>
+        <span class="kw">for</span> rr <span class="kw">in</span> response.answers:
+            cache.<span class="fn">store</span>(rr.name, rr.type, rr.data, rr.ttl)
+        <span class="kw">return</span> response.answers
+
+    <span class="kw">if</span> response.authority_count > 0:
+        <span class="cm">// Referral — follow delegation</span>
+        ns_name = response.authority[0].rdata  <span class="cm">// NS hostname</span>
+        ns_ip = <span class="fn">get_glue_or_resolve</span>(response.additional, ns_name)
+        <span class="kw">continue</span>  <span class="cm">// loop with new NS</span></div>
+</div>
+```
+
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════
+     LAB REFERENCE
+═════════════════════════════════════════ -->
+
+<div class="page-section">
+  <div class="section-header">
+    <span class="section-icon">🔬</span>
+    <div>
+      <div class="section-title" style="color:var(--text)">Lab Reproducibility — Every Phase</div>
+      <div class="section-subtitle">Commands to observe and reproduce each protocol phase</div>
+    </div>
+  </div>
+  <div class="grid-2">
+    <div class="lab-box">
+      <div class="lab-title">🟡 DHCP</div>
+      <span class="lab-cmd">sudo dhclient -v eth0         # verbose DHCP client</span>
+      <span class="lab-cmd">sudo dhclient -r eth0         # release lease</span>
+      <span class="lab-cmd">journalctl -u NetworkManager  # see DHCP events</span>
+      <span class="lab-cmd">tcpdump -i eth0 port 67 or port 68</span>
+      <span class="lab-cmd">cat /var/lib/dhcp/dhclient.leases  # lease database</span>
+    </div>
+    <div class="lab-box">
+      <div class="lab-title" style="color:var(--arp)">🟢 ARP</div>
+      <span class="lab-cmd">ip neigh show                 # ARP cache (NUD states)</span>
+      <span class="lab-cmd">ip neigh flush dev eth0       # clear ARP cache</span>
+      <span class="lab-cmd">arping -I eth0 10.0.1.1       # manual ARP probe</span>
+      <span class="lab-cmd">arp -a                        # BSD-style cache view</span>
+      <span class="lab-cmd">tcpdump -i eth0 arp           # capture ARP traffic</span>
+    </div>
+    <div class="lab-box">
+      <div class="lab-title" style="color:var(--dns)">🟣 DNS</div>
+      <span class="lab-cmd">dig +trace internal.company.com</span>
+      <span class="lab-cmd">dig @8.8.8.8 internal.company.com A +short</span>
+      <span class="lab-cmd">dig internal.company.com DNSSEC +dnssec</span>
+      <span class="lab-cmd">nslookup -type=MX company.com</span>
+      <span class="lab-cmd">tcpdump -i eth0 port 53 -n -X</span>
+    </div>
+    <div class="lab-box">
+      <div class="lab-title" style="color:var(--attack)">🔴 Attack Demos (Lab Only)</div>
+      <span class="lab-cmd">sudo arpspoof -i eth0 -t VICTIM GW  # ARP spoof</span>
+      <span class="lab-cmd">sudo yersinia -I  # DHCP starvation</span>
+      <span class="lab-cmd">sudo tcpdump -i eth0 -w full.pcap   # capture all</span>
+      <span class="lab-cmd">tshark -r full.pcap -q -z io,phs    # protocol stats</span>
+    </div>
+  </div>
+</div>
+
+<footer>
+  Built for Raj · DNS / DHCP / ARP Expert Deep Dive · 
+  <a href="networking_interactive.html">← Back to Main Guide</a> · 
+  RFC 2131 · RFC 826 · RFC 1035
+</footer>
+
+<script>
+function toggle(el) {
+  el.classList.toggle('open');
+}
+
+// Smooth scroll offset for sticky nav
+document.querySelectorAll('a[href^="#"]').forEach(a => {
+  a.addEventListener('click', e => {
+    const target = document.querySelector(a.getAttribute('href'));
+    if (target) {
+      e.preventDefault();
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+});
+</script>
+
+</body>
+</html>
